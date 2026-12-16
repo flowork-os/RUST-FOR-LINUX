@@ -16,7 +16,7 @@ if [[ ! "$repo_url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(
     printf 'Error: origin must be a GitHub HTTPS URL.\n' >&2
     exit 1
 fi
-repo_slug="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+repo_slug="${BASH_REMATCH[1]}/${BASH_REMATCH[2]%.git}"
 runtime_dir="$workspace_root/sources/flowork-runtime"
 manifest="$workspace_root/runtime-assets.json"
 
