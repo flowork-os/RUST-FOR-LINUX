@@ -153,6 +153,13 @@ services. SIGINT and SIGTERM trigger compositor and shell cleanup. The session
 launches the installed Slint shell as its Wayland desktop; it does not start
 or depend on another compositor.
 
+The session supervisor itself is restricted to the direct tty1 login and waits
+while tty1 is inactive before retrying the compositor. Switching to another VT
+therefore cannot cause a rapid DRM restart loop or repeated VT-mismatch errors.
+Do not start this compositor through the legacy X11
+`flowork-compositor.service`; that service has no controlling TTY and is not
+the Smithay tty1 session.
+
 Input defaults can be set in the environment of the compositor session. XKB
 layout and keyboard repeat are applied when the seat is created. Touchpad and
 pointer options are applied when libinput reports a device; unsupported options

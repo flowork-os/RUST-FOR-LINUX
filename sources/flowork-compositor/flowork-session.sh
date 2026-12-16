@@ -10,12 +10,17 @@ shell=/opt/floworkos/engine/flowork-slint-preview/target/release/flowork-slint-p
 
 console_device="$(tty 2>/dev/null || true)"
 case "$console_device" in
-    /dev/tty1|/dev/tty3|/dev/tty7) ;;
+    /dev/tty1) ;;
     *)
-        echo "Flowork DRM session must run directly from tty1, tty3, or tty7 (got: ${console_device:-no TTY})." >&2
+        echo "Flowork persistent DRM session must run directly from tty1 (got: ${console_device:-no TTY})." >&2
         exit 1
         ;;
 esac
+
+if [ "${XDG_VTNR:-}" != 1 ] || [ "${XDG_SESSION_TYPE:-}" != tty ]; then
+    echo "Flowork persistent DRM session requires the tty1 login environment." >&2
+    exit 1
+fi
 
 if [ ! -x "$compositor" ]; then
     echo "Flowork Smithay compositor is not installed at $compositor" >&2
@@ -33,9 +38,6 @@ if [ ! -x "$shell" ]; then
 fi
 
 export FLOWORK_SHELL_EXECUTABLE="$shell"
-if [ "$console_device" = /dev/tty3 ]; then
-    export FLOWORK_CHROME_PROFILE_DIR="${HOME}/.local/share/flowork/tty3-chrome-profile"
-fi
 runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 restart_marker="$runtime_dir/flowork-session.restart"
 stop_marker="$runtime_dir/flowork-session.stop"
@@ -76,6 +78,14 @@ while true; do
         rm -f "$stop_marker"
         exit 0
     fi
+
+    while [ "$(cat /sys/class/tty/tty0/active 2>/dev/null || true)" != tty1 ]; do
+        if [ -f "$stop_marker" ]; then
+            rm -f "$stop_marker"
+            exit 0
+        fi
+        sleep 1
+    done
 
     rm -f "$restart_marker"
     cleanup_stale_sockets
