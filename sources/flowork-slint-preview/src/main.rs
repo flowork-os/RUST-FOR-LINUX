@@ -16,10 +16,11 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use slint::{Color, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::agent::{
@@ -86,6 +87,10 @@ struct FileManagerState {
     pending_delete: PendingDeleteState,
     pending_rename_target: Option<PathBuf>,
     context_menu: MenuContextState,
+    directory_watcher: Option<RecommendedWatcher>,
+    watched_dir: Option<PathBuf>,
+    directory_changed: Arc<AtomicBool>,
+    directory_watch_error: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -1598,6 +1603,52 @@ fn sync_selection_and_preview_ui(ui: &MainWindow, state: &FileManagerState) {
     }
 }
 
+fn watch_directory(state: &mut FileManagerState, directory: &Path) -> Option<String> {
+    if state.watched_dir.as_deref() == Some(directory) {
+        return None;
+    }
+
+    let mut errors = Vec::new();
+    if let (Some(watcher), Some(previous)) =
+        (state.directory_watcher.as_mut(), state.watched_dir.take())
+    {
+        if let Err(error) = watcher.unwatch(&previous) {
+            errors.push(format!(
+                "Could not stop watching '{}': {error}",
+                previous.display()
+            ));
+        }
+    }
+
+    if let Some(watcher) = state.directory_watcher.as_mut() {
+        match watcher.watch(directory, RecursiveMode::NonRecursive) {
+            Ok(()) => state.watched_dir = Some(directory.to_path_buf()),
+            Err(error) => errors.push(format!(
+                "Could not watch '{}': {error}",
+                directory.display()
+            )),
+        }
+    }
+
+    (!errors.is_empty()).then(|| errors.join("; "))
+}
+
+fn create_directory_watcher(
+    changed: Arc<AtomicBool>,
+    watch_error: Arc<Mutex<Option<String>>>,
+) -> notify::Result<RecommendedWatcher> {
+    notify::recommended_watcher(move |result: notify::Result<notify::Event>| match result {
+        Ok(_) => changed.store(true, Ordering::Release),
+        Err(error) => {
+            if let Ok(mut slot) = watch_error.lock() {
+                *slot = Some(error.to_string());
+            } else {
+                eprintln!("[Flowork file manager] Directory watch error state is unavailable");
+            }
+        }
+    })
+}
+
 fn reload_directory(ui: &MainWindow, state: &mut FileManagerState, target_dir: PathBuf) {
     ui.set_fm_loading(true);
     state.favorites = load_favorites(&state.config_root);
@@ -1613,6 +1664,7 @@ fn reload_directory(ui: &MainWindow, state: &mut FileManagerState, target_dir: P
         &state.tag_map,
     ) {
         Ok((canonical, entries)) => {
+            let watch_error = watch_directory(state, &canonical);
             let dir_changed = canonical != state.current_dir;
             state.current_dir = canonical.clone();
             state.entries = entries;
@@ -1648,6 +1700,10 @@ fn reload_directory(ui: &MainWindow, state: &mut FileManagerState, target_dir: P
             ));
             ui.set_terminal_available(state.caps.preferred_terminal.is_some());
             ui.set_file_error_message(SharedString::default());
+            if let Some(error) = watch_error {
+                eprintln!("[Flowork file manager] {error}");
+                ui.set_file_error_message(SharedString::from(error));
+            }
         }
         Err(err) => {
             ui.set_file_error_message(SharedString::from(err));
@@ -2090,6 +2146,20 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut agent_controller = AgentController::load(cfg.clone());
     agent_controller.open_chat();
     let agent_state = Rc::new(RefCell::new(agent_controller));
+    let directory_changed = Arc::new(AtomicBool::new(false));
+    let directory_watch_error = Arc::new(Mutex::new(None));
+    let directory_watcher = match create_directory_watcher(
+        Arc::clone(&directory_changed),
+        Arc::clone(&directory_watch_error),
+    ) {
+        Ok(watcher) => Some(watcher),
+        Err(error) => {
+            if let Ok(mut slot) = directory_watch_error.lock() {
+                *slot = Some(format!("Could not initialize directory watcher: {error}"));
+            }
+            None
+        }
+    };
     let fm_state = Rc::new(RefCell::new(FileManagerState {
         caps: ToolCapabilities::detect(),
         places: default_places(),
@@ -2112,6 +2182,10 @@ fn main() -> Result<(), slint::PlatformError> {
         pending_delete: PendingDeleteState::default(),
         pending_rename_target: None,
         context_menu: MenuContextState::default(),
+        directory_watcher,
+        watched_dir: None,
+        directory_changed,
+        directory_watch_error,
     }));
     let pending_workflow_input = Rc::new(RefCell::new(None::<(i32, WorkflowInputSpec)>));
     let (workflow_error_sender, workflow_error_receiver) = mpsc::channel();
@@ -2489,6 +2563,42 @@ fn main() -> Result<(), slint::PlatformError> {
                 header_weak.clone(),
                 Arc::clone(&refreshing),
             );
+        });
+    }
+
+    let directory_watch_timer = Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        let fm = Rc::clone(&fm_state);
+        let changed = Arc::clone(&fm_state.borrow().directory_changed);
+        let watch_error = Arc::clone(&fm_state.borrow().directory_watch_error);
+        directory_watch_timer.start(TimerMode::Repeated, Duration::from_millis(200), move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            if ui.get_file_browser_open() {
+                if changed.swap(false, Ordering::AcqRel) {
+                    let mut state = fm.borrow_mut();
+                    let current_dir = state.current_dir.clone();
+                    reload_directory(&ui, &mut state, current_dir);
+                }
+                match watch_error.lock() {
+                    Ok(mut error) => {
+                        if let Some(error) = error.take() {
+                            eprintln!("[Flowork file manager] {error}");
+                            ui.set_file_error_message(SharedString::from(error));
+                        }
+                    }
+                    Err(_) => {
+                        eprintln!(
+                            "[Flowork file manager] Directory watch error state is unavailable"
+                        );
+                        ui.set_file_error_message(SharedString::from(
+                            "Directory watcher error state is unavailable.",
+                        ));
+                    }
+                }
+            }
         });
     }
 
@@ -3734,21 +3844,25 @@ fn main() -> Result<(), slint::PlatformError> {
     header.show()?;
     let _system_service_bridge = system_service_bridge;
     let _service_status_timer = service_status_timer;
+    let _directory_watch_timer = directory_watch_timer;
     ui.run()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        build_spatial_workflow_command, capture_smithay_screenshot_to, extract_presentations,
-        parse_mrflow_stream_event, path_has_allowed_extension, take_ready_speech_chunks,
-        validate_wayland_screenshot_session, workflow_input_spec, MrFlowStreamEvent,
-        WorkflowInputSpec,
+        build_spatial_workflow_command, capture_smithay_screenshot_to, create_directory_watcher,
+        extract_presentations, parse_mrflow_stream_event, path_has_allowed_extension,
+        take_ready_speech_chunks, validate_wayland_screenshot_session, workflow_input_spec,
+        MrFlowStreamEvent, WorkflowInputSpec,
     };
+    use notify::{RecursiveMode, Watcher};
     use std::ffi::OsStr;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
     use std::thread;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -3757,6 +3871,40 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn directory_watcher_reports_filesystem_changes() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after Unix epoch")
+            .as_nanos();
+        let test_dir = std::env::temp_dir().join(format!(
+            "flowork-directory-watch-test-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&test_dir).expect("create isolated directory watcher fixture");
+        let changed = Arc::new(AtomicBool::new(false));
+        let watch_error = Arc::new(Mutex::new(None));
+        let mut watcher = create_directory_watcher(Arc::clone(&changed), Arc::clone(&watch_error))
+            .expect("initialize native directory watcher");
+        watcher
+            .watch(&test_dir, RecursiveMode::NonRecursive)
+            .expect("watch isolated fixture directory");
+        std::fs::write(test_dir.join("created.txt"), "watch event").expect("create watched file");
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !changed.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        drop(watcher);
+        std::fs::remove_dir_all(&test_dir).expect("remove isolated directory watcher fixture");
+        assert!(
+            changed.load(Ordering::Acquire),
+            "filesystem create event should reach the watcher callback"
+        );
+        assert!(watch_error.lock().expect("watch error lock").is_none());
     }
 
     #[test]

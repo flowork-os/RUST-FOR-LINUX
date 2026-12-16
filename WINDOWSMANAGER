@@ -60,7 +60,8 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [ ] Buat listing direktori (nama, ukuran, tanggal modifikasi, tipe) dan navigasi breadcrumb/path.
 - [ ] Implementasikan copy, cut, paste, rename, dan create folder.
 - [ ] Implementasikan safe delete ke FreeDesktop Trash (`~/.local/share/Trash`) menggunakan crate `trash`.
-- [ ] Pantau direktori aktif dengan `notify`/inotify dan refresh UI saat isi berubah.
+- [x] Pantau direktori aktif dengan `notify` (non-recursive); unit test memverifikasi filesystem event dan event menandai listing untuk refresh.
+- [ ] Verifikasi auto-refresh UI dan perpindahan direktori watcher dalam sesi shell/Wayland.
 - [ ] Deteksi MIME dengan `mime_guess`/`xdg-mime` dan buka file memakai aplikasi Wayland default.
 - [ ] Buat thumbnail secara asynchronous dan cache di `~/.cache/thumbnails`.
 - [ ] Integrasikan UDisks2 via `zbus` untuk daftar, mount, unmount, dan safe eject USB/external drive.
