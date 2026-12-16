@@ -25,7 +25,7 @@ Build desktop target hanya menyertakan jalur native Wayland.
 | Area | Status yang dapat dinyatakan |
 |---|---|
 | Compositor | Source Rust/Smithay tersedia. Cargo hanya mengekspos backend DRM; fitur Winit/XWayland tidak tersedia untuk build standar. Screencopy memiliki unit test, tetapi klien screencopy live belum diuji. |
-| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Seluruh 110 unit test lulus pada validasi 2026-12-16; aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
+| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Seluruh 131 unit test lulus pada validasi 2026-12-16; backend Task Manager kini mengumpulkan snapshot metrik Linux dan mendukung permintaan TERM/KILL aman, tetapi UI/polling periodik belum dibuat. Aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
 | wgpu | Feature Slint `renderer-wgpu` bersifat opt-in. Build dan smoke test singkat pernah lolos. Tes TTY1 300 detik menggunakan shell dari build wgpu, tetapi visual, input, presentasi, dan multi-window belum tervalidasi. |
 | Kernel | Source Linux/Rust-for-Linux menjadi dasar pekerjaan kernel. ISO builder yang sekarang digunakan masih mengambil kernel/initrd dari host; kernel mandiri hasil integrasi Rust belum dibuktikan sebagai kernel boot ISO. |
 | MrFlow | Runtime prebuilt tersedia. Source engine Rust canonical tidak tersedia di workspace ini, jadi jangan menyebut engine tersebut dibangun dari source di sini. |
@@ -130,6 +130,14 @@ dikirim melalui logind; hasilnya dikembalikan ke UI. Proxy/signal layanan lain
 dan integrasi daemon masih belum diimplementasi.
 Kontrol jaringan, audio, dan baterai yang tersedia masih terbatas dan beberapa
 daemon/hardware belum diuji dalam sesi live.
+
+Backend Task Manager di `src/task_manager.rs` menyediakan sampler snapshot
+untuk CPU, memori/swap, disk, network, GPU/hwmon opsional, serta proses.
+Delta CPU proses membedakan start-time agar penggunaan ulang PID tidak
+memakai counter lama. Permintaan End Task/Force Kill memakai argv langsung
+dan menolak PID sistem/current process. Implementasi dan jalur error diuji
+dengan fixture unit; UI Slint, polling background, dan kontrol proses live
+belum diverifikasi.
 
 Build renderer default dan build wgpu adalah dua konfigurasi berbeda.
 `renderer-wgpu` mengaktifkan renderer Slint berbasis wgpu secara opt-in.

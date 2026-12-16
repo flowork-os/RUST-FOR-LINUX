@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CpuTimes {
@@ -49,8 +51,31 @@ pub struct ProcessInfo {
     pub name: String,
     pub state: char,
     pub cpu_ticks: u64,
+    pub start_time_ticks: u64,
     pub resident_memory_bytes: u64,
     pub cpu_percent: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemMetricsSnapshot {
+    pub cpu_usage: Vec<CpuUsage>,
+    pub memory_usage: Option<MemoryUsage>,
+    pub disk_io: Vec<DiskIo>,
+    pub network_io: Vec<NetworkIo>,
+    pub gpu_busy_percent: Vec<(String, u8)>,
+    pub temperatures: Vec<HardwareTemperature>,
+    pub processes: Vec<ProcessInfo>,
+}
+
+#[derive(Debug)]
+pub struct TaskManagerSampler {
+    proc_root: PathBuf,
+    drm_class_root: PathBuf,
+    hwmon_root: PathBuf,
+    page_size: u64,
+    logical_cpu_count: usize,
+    previous_cpu_times: Option<Vec<CpuTimes>>,
+    previous_processes: HashMap<u32, ProcessInfo>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +84,149 @@ pub enum ProcessSort {
     Name,
     Cpu,
     Memory,
+}
+
+impl TaskManagerSampler {
+    pub fn new(
+        proc_root: impl Into<PathBuf>,
+        drm_class_root: impl Into<PathBuf>,
+        hwmon_root: impl Into<PathBuf>,
+        page_size: u64,
+        logical_cpu_count: usize,
+    ) -> io::Result<Self> {
+        if page_size == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "page size must be greater than zero",
+            ));
+        }
+        if logical_cpu_count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "logical CPU count must be greater than zero",
+            ));
+        }
+
+        Ok(Self {
+            proc_root: proc_root.into(),
+            drm_class_root: drm_class_root.into(),
+            hwmon_root: hwmon_root.into(),
+            page_size,
+            logical_cpu_count,
+            previous_cpu_times: None,
+            previous_processes: HashMap::new(),
+        })
+    }
+
+    pub fn sample(&mut self) -> io::Result<SystemMetricsSnapshot> {
+        let cpu_times = read_cpu_times(&self.proc_root)?;
+        let cpu_usage = self
+            .previous_cpu_times
+            .as_ref()
+            .map(|previous| calculate_cpu_usage(previous, &cpu_times))
+            .unwrap_or_default();
+        let total_cpu_delta = self
+            .previous_cpu_times
+            .as_ref()
+            .and_then(|previous| cpu_delta(previous, &cpu_times));
+
+        let memory_usage = read_memory_usage(&self.proc_root)?;
+        let disk_io = read_disk_io(&self.proc_root)?;
+        let network_io = read_network_io(&self.proc_root)?;
+        let gpu_busy_percent = read_optional_metrics(&self.drm_class_root, read_gpu_busy_percent)?;
+        let temperatures = read_optional_metrics(&self.hwmon_root, read_hwmon_temperatures)?;
+        let mut processes = read_processes(&self.proc_root, self.page_size)?;
+
+        for process in &mut processes {
+            process.cpu_percent = total_cpu_delta.and_then(|total_delta| {
+                self.previous_processes
+                    .get(&process.pid)
+                    .and_then(|previous| {
+                        calculate_process_cpu_percent(
+                            previous,
+                            process,
+                            total_delta,
+                            self.logical_cpu_count,
+                        )
+                    })
+            });
+        }
+
+        self.previous_cpu_times = Some(cpu_times);
+        self.previous_processes = processes
+            .iter()
+            .cloned()
+            .map(|process| (process.pid, process))
+            .collect();
+
+        Ok(SystemMetricsSnapshot {
+            cpu_usage,
+            memory_usage,
+            disk_io,
+            network_io,
+            gpu_busy_percent,
+            temperatures,
+            processes,
+        })
+    }
+}
+
+fn cpu_delta(previous: &[CpuTimes], current: &[CpuTimes]) -> Option<u64> {
+    let previous_total = previous.iter().find(|sample| sample.name == "cpu")?;
+    let current_total = current.iter().find(|sample| sample.name == "cpu")?;
+    current_total.total.checked_sub(previous_total.total)
+}
+
+fn read_optional_metrics<T>(path: &Path, read: fn(&Path) -> io::Result<T>) -> io::Result<T>
+where
+    T: Default,
+{
+    match read(path) {
+        Ok(metrics) => Ok(metrics),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn terminate_process(pid: u32) -> io::Result<()> {
+    signal_process(pid, "-TERM")
+}
+
+pub fn force_kill_process(pid: u32) -> io::Result<()> {
+    signal_process(pid, "-KILL")
+}
+
+fn signal_process(pid: u32, signal: &str) -> io::Result<()> {
+    signal_process_with(Path::new("kill"), pid, signal)
+}
+
+fn signal_process_with(program: &Path, pid: u32, signal: &str) -> io::Result<()> {
+    if pid <= 1 || pid == std::process::id() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing to signal PID 1 or the current process",
+        ));
+    }
+    if signal != "-TERM" && signal != "-KILL" {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unsupported process signal",
+        ));
+    }
+
+    let result = Command::new(program)
+        .args([signal, "--", &pid.to_string()])
+        .output()?;
+    if result.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&result.stderr).trim().to_string();
+        Err(io::Error::other(if stderr.is_empty() {
+            format!("kill command exited with {}", result.status)
+        } else {
+            stderr
+        }))
+    }
 }
 
 pub fn parse_cpu_times(raw: &str) -> Vec<CpuTimes> {
@@ -288,12 +456,14 @@ pub fn parse_process_stat(raw: &str, page_size: u64) -> Option<ProcessInfo> {
     let state = fields[0].chars().next()?;
     let user_ticks = fields[11].parse::<u64>().ok()?;
     let system_ticks = fields[12].parse::<u64>().ok()?;
+    let start_time_ticks = fields[19].parse::<u64>().ok()?;
     let resident_pages = fields[21].parse::<u64>().ok()?;
     Some(ProcessInfo {
         pid,
         name,
         state,
         cpu_ticks: user_ticks.checked_add(system_ticks)?,
+        start_time_ticks,
         resident_memory_bytes: resident_pages.checked_mul(page_size)?,
         cpu_percent: None,
     })
@@ -305,7 +475,11 @@ pub fn calculate_process_cpu_percent(
     total_cpu_ticks_delta: u64,
     logical_cpu_count: usize,
 ) -> Option<f32> {
-    if previous.pid != current.pid || total_cpu_ticks_delta == 0 || logical_cpu_count == 0 {
+    if previous.pid != current.pid
+        || previous.start_time_ticks != current.start_time_ticks
+        || total_cpu_ticks_delta == 0
+        || logical_cpu_count == 0
+    {
         return None;
     }
     let process_delta = current.cpu_ticks.checked_sub(previous.cpu_ticks)?;
@@ -380,6 +554,7 @@ pub fn read_processes(proc_root: &Path, page_size: u64) -> io::Result<Vec<Proces
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -494,6 +669,7 @@ mod tests {
         assert_eq!(process.name, "worker (pool)");
         assert_eq!(process.state, 'S');
         assert_eq!(process.cpu_ticks, 23);
+        assert_eq!(process.start_time_ticks, 19);
         assert_eq!(process.resident_memory_bytes, 21 * 4096);
     }
 
@@ -506,6 +682,263 @@ mod tests {
             Some(120.0)
         );
         assert_eq!(calculate_process_cpu_percent(&after, &before, 100, 4), None);
+    }
+
+    #[test]
+    fn task_sampler_returns_all_metric_sources_and_skips_first_cpu_delta() {
+        let fixture = SamplerFixture::new();
+        let first = fixture.sampler().sample().expect("first sample");
+
+        assert!(first.cpu_usage.is_empty());
+        assert_eq!(first.memory_usage.as_ref().unwrap().total_bytes, 1_024_000);
+        assert_eq!(first.disk_io[0].read_bytes, 153_600);
+        assert_eq!(first.network_io[0].transmitted_bytes, 400);
+        assert_eq!(first.gpu_busy_percent, vec![("card0".into(), 42)]);
+        assert_eq!(first.temperatures[0].milli_celsius, 42_500);
+        assert_eq!(first.processes[0].pid, 42);
+        assert_eq!(first.processes[0].state, 'S');
+        assert_eq!(first.processes[0].resident_memory_bytes, 4 * 4096);
+        assert_eq!(first.processes[0].cpu_percent, None);
+    }
+
+    #[test]
+    fn task_sampler_calculates_aggregate_and_per_core_cpu_percent() {
+        let fixture = SamplerFixture::new();
+        let mut sampler = fixture.sampler();
+        sampler.sample().expect("baseline sample");
+        fixture.write_snapshot(120, 180, 15, 10, 2, 400, 500);
+
+        let next = sampler.sample().expect("subsequent sample");
+        assert_eq!(next.cpu_usage.len(), 2);
+        assert_eq!(next.cpu_usage[0].name, "cpu");
+        assert_eq!(next.cpu_usage[0].percent, 20.0);
+        assert_eq!(next.cpu_usage[1].name, "cpu0");
+        assert_eq!(next.processes[0].cpu_percent, Some(10.0));
+    }
+
+    #[test]
+    fn task_sampler_reports_process_cpu_as_unknown_after_counter_reset() {
+        let fixture = SamplerFixture::new();
+        let mut sampler = fixture.sampler();
+        sampler.sample().expect("baseline sample");
+        fixture.write_snapshot(90, 110, 9, 10, 2, 400, 500);
+
+        let next = sampler.sample().expect("sample after reset");
+        assert!(next.cpu_usage.is_empty());
+        assert_eq!(next.processes[0].cpu_percent, None);
+    }
+
+    #[test]
+    fn task_sampler_handles_pid_reuse_without_assigning_old_cpu_delta() {
+        let fixture = SamplerFixture::new();
+        let mut sampler = fixture.sampler();
+        sampler.sample().expect("baseline sample");
+        fixture.write_snapshot(120, 180, 15, 10, 3, 400, 500);
+
+        let next = sampler.sample().expect("sample after PID reuse");
+        assert_eq!(next.processes[0].cpu_percent, None);
+    }
+
+    #[test]
+    fn task_sampler_does_not_keep_processes_that_disappeared() {
+        let fixture = SamplerFixture::new();
+        let mut sampler = fixture.sampler();
+        sampler.sample().expect("baseline sample");
+        fs::remove_dir_all(fixture.proc_root.join("42")).expect("remove process fixture");
+
+        let next = sampler.sample().expect("sample after process exit");
+        assert!(next.processes.is_empty());
+    }
+
+    #[test]
+    fn task_sampler_keeps_optional_gpu_and_temperature_sources_optional() {
+        let fixture = SamplerFixture::new_without_optional_devices();
+        let sample = fixture.sampler().sample().expect("sample without devices");
+        assert!(sample.gpu_busy_percent.is_empty());
+        assert!(sample.temperatures.is_empty());
+    }
+
+    #[test]
+    fn task_sampler_propagates_missing_required_proc_metrics() {
+        let fixture = SamplerFixture::new();
+        fs::remove_file(fixture.proc_root.join("stat")).expect("remove required proc stat");
+        assert_eq!(
+            fixture.sampler().sample().unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn task_sampler_exposes_unparseable_memory_as_unavailable() {
+        let fixture = SamplerFixture::new();
+        fs::write(fixture.proc_root.join("meminfo"), "malformed memory data\n")
+            .expect("write malformed memory data");
+        let sample = fixture.sampler().sample().expect("sample other metrics");
+        assert_eq!(sample.memory_usage, None);
+    }
+
+    #[test]
+    fn task_sampler_rejects_zero_page_size() {
+        let fixture = SamplerFixture::new();
+        let error = TaskManagerSampler::new(
+            &fixture.proc_root,
+            &fixture.drm_root,
+            &fixture.hwmon_root,
+            0,
+            2,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn task_sampler_rejects_zero_logical_cpu_count() {
+        let fixture = SamplerFixture::new();
+        let error = TaskManagerSampler::new(
+            &fixture.proc_root,
+            &fixture.drm_root,
+            &fixture.hwmon_root,
+            4096,
+            0,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn task_sampler_rejects_invalid_gpu_readings_instead_of_silently_dropping_them() {
+        let fixture = SamplerFixture::new();
+        fs::write(
+            fixture.drm_root.join("card0/device/gpu_busy_percent"),
+            "101\n",
+        )
+        .expect("write invalid GPU metric");
+        assert_eq!(
+            fixture.sampler().sample().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn task_sampler_rejects_malformed_temperature_readings() {
+        let fixture = SamplerFixture::new();
+        fs::write(fixture.hwmon_root.join("hwmon0/temp1_input"), "hot\n")
+            .expect("write malformed temperature");
+        assert_eq!(
+            fixture.sampler().sample().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn process_cpu_calculation_rejects_reused_pid_with_different_start_time() {
+        let before = process(10, "worker", 100, 0.0, 0);
+        let mut reused = process(10, "worker", 130, 0.0, 0);
+        reused.start_time_ticks += 1;
+        assert_eq!(
+            calculate_process_cpu_percent(&before, &reused, 100, 4),
+            None
+        );
+    }
+
+    #[test]
+    fn process_cpu_calculation_rejects_zero_cpu_delta() {
+        let before = process(10, "worker", 100, 0.0, 0);
+        assert_eq!(calculate_process_cpu_percent(&before, &before, 0, 4), None);
+    }
+
+    #[test]
+    fn process_cpu_calculation_survives_process_name_changes() {
+        let before = process(10, "worker", 100, 0.0, 0);
+        let after = process(10, "replacement", 130, 0.0, 0);
+        assert_eq!(
+            calculate_process_cpu_percent(&before, &after, 100, 4),
+            Some(120.0)
+        );
+    }
+
+    #[test]
+    fn terminate_process_rejects_init_and_current_process() {
+        assert_eq!(
+            terminate_process(1).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            terminate_process(std::process::id()).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+
+    #[test]
+    fn force_kill_process_rejects_pid_zero() {
+        assert_eq!(
+            force_kill_process(0).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+
+    #[test]
+    fn process_signal_uses_direct_argv_for_target_pid_and_signal() {
+        let root = test_directory("signal-argv");
+        fs::create_dir_all(&root).expect("create command fixture");
+        let capture = root.join("args.txt");
+        let program = root.join("kill");
+        fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\n",
+                capture.display()
+            ),
+        )
+        .expect("write fake kill command");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))
+            .expect("make fake kill executable");
+
+        signal_process_with(&program, 321, "-TERM").expect("signal mock process");
+        assert_eq!(
+            fs::read_to_string(&capture).expect("read captured args"),
+            "-TERM\n--\n321\n"
+        );
+        signal_process_with(&program, 654, "-KILL").expect("force-kill mock process");
+        assert_eq!(
+            fs::read_to_string(&capture).expect("read captured args"),
+            "-KILL\n--\n654\n"
+        );
+        fs::remove_dir_all(root).expect("remove command fixture");
+    }
+
+    #[test]
+    fn process_signal_reports_failed_command_exit_status() {
+        let root = test_directory("signal-failure");
+        fs::create_dir_all(&root).expect("create command fixture");
+        let program = root.join("kill");
+        fs::write(&program, "#!/bin/sh\nexit 7\n").expect("write failing kill command");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))
+            .expect("make fake kill executable");
+
+        let error = signal_process_with(&program, 321, "-TERM").unwrap_err();
+        assert!(error.to_string().contains("exit status: 7"));
+        fs::remove_dir_all(root).expect("remove command fixture");
+    }
+
+    #[test]
+    fn process_signal_reports_missing_command() {
+        assert_eq!(
+            signal_process_with(Path::new("/missing/kill"), 321, "-TERM")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn process_signal_rejects_unknown_signals_before_spawning() {
+        assert_eq!(
+            signal_process_with(Path::new("/missing/kill"), 321, "-HUP")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
 
     #[test]
@@ -552,8 +985,107 @@ mod tests {
             name: name.into(),
             state: 'R',
             cpu_ticks,
+            start_time_ticks: 1,
             resident_memory_bytes: memory,
             cpu_percent: Some(cpu_percent),
+        }
+    }
+
+    struct SamplerFixture {
+        root: PathBuf,
+        proc_root: PathBuf,
+        drm_root: PathBuf,
+        hwmon_root: PathBuf,
+    }
+
+    impl SamplerFixture {
+        fn new() -> Self {
+            let root = test_directory("sampler");
+            let fixture = Self {
+                proc_root: root.join("proc"),
+                drm_root: root.join("drm"),
+                hwmon_root: root.join("hwmon"),
+                root,
+            };
+            fs::create_dir_all(fixture.proc_root.join("net")).expect("create proc fixture");
+            fs::create_dir_all(fixture.drm_root.join("card0/device")).expect("create DRM fixture");
+            fs::create_dir_all(fixture.hwmon_root.join("hwmon0")).expect("create hwmon fixture");
+            fs::write(
+                fixture.drm_root.join("card0/device/gpu_busy_percent"),
+                "42\n",
+            )
+            .expect("write GPU fixture");
+            fs::write(fixture.hwmon_root.join("hwmon0/name"), "coretemp\n")
+                .expect("write hwmon device name");
+            fs::write(fixture.hwmon_root.join("hwmon0/temp1_input"), "42500\n")
+                .expect("write temperature fixture");
+            fs::write(fixture.hwmon_root.join("hwmon0/temp1_label"), "Package\n")
+                .expect("write temperature label");
+            fixture.write_snapshot(100, 100, 10, 10, 2, 300, 400);
+            fixture
+        }
+
+        fn new_without_optional_devices() -> Self {
+            let fixture = Self::new();
+            fs::remove_dir_all(&fixture.drm_root).expect("remove DRM fixture");
+            fs::remove_dir_all(&fixture.hwmon_root).expect("remove hwmon fixture");
+            fixture
+        }
+
+        fn sampler(&self) -> TaskManagerSampler {
+            TaskManagerSampler::new(&self.proc_root, &self.drm_root, &self.hwmon_root, 4096, 2)
+                .expect("valid sampler configuration")
+        }
+
+        fn write_snapshot(
+            &self,
+            cpu_user: u64,
+            cpu_idle: u64,
+            process_user: u64,
+            process_system: u64,
+            start_time: u64,
+            disk_sectors: u64,
+            network_transmitted: u64,
+        ) {
+            fs::write(
+                self.proc_root.join("stat"),
+                format!("cpu {cpu_user} 0 0 {cpu_idle}\ncpu0 {cpu_user} 0 0 {cpu_idle}\n"),
+            )
+            .expect("write CPU counters");
+            fs::write(
+                self.proc_root.join("meminfo"),
+                "MemTotal: 1000 kB\nMemAvailable: 250 kB\nSwapTotal: 500 kB\nSwapFree: 125 kB\n",
+            )
+            .expect("write memory counters");
+            fs::write(
+                self.proc_root.join("diskstats"),
+                format!("8 0 sda 100 0 {disk_sectors} 10 300 0 400 20 0 30 40\n"),
+            )
+            .expect("write disk counters");
+            fs::write(
+                self.proc_root.join("net/dev"),
+                format!("Inter-| Receive | Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\nlo: 100 1 0 0 0 0 0 0 {network_transmitted} 2 0 0 0 0 0 0\n"),
+            )
+            .expect("write network counters");
+
+            let mut fields = vec!["0".to_string(); 22];
+            fields[0] = "S".into();
+            fields[11] = process_user.to_string();
+            fields[12] = process_system.to_string();
+            fields[19] = start_time.to_string();
+            fields[21] = "4".into();
+            fs::create_dir_all(self.proc_root.join("42")).expect("create process fixture");
+            fs::write(
+                self.proc_root.join("42/stat"),
+                format!("42 (worker) {}", fields.join(" ")),
+            )
+            .expect("write process fixture");
+        }
+    }
+
+    impl Drop for SamplerFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
         }
     }
 

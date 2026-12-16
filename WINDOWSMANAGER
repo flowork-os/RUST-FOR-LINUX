@@ -101,9 +101,38 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [x] Helper menghitung CPU% proses dari delta CPU ticks dan menolak counter reset; tes batas.
 - [x] Helper pencarian proses case-insensitive dan pengurutan deterministik mendukung PID, nama, CPU, dan memori; tes filter dan urutan memori.
 
-Fondasi ini belum merupakan UI Task Manager, sampler periodik/background,
-kontrol End Task, atau validasi terhadap proses/perangkat live; item integrasi
-di Phase 4 tetap belum selesai.
+Fondasi parser ini sendiri bukan UI Task Manager. Backend sampler snapshot dan
+aksi sinyal proses kini tersedia serta teruji dengan fixture di bagian berikut,
+tetapi polling periodik/background, UI, dan validasi terhadap proses/perangkat
+live belum selesai; item integrasi di Phase 4 tetap terbuka.
+
+### Task manager — Linux sampling dan process control (20 butir baru)
+
+Implementasi `TaskManagerSampler` dan kontrol proses berada di
+`sources/flowork-slint-preview/src/task_manager.rs`. Cakupan ini adalah
+backend yang dapat diuji dengan fixture; UI Slint, polling background, dan
+validasi terhadap proses/hardware live tetap belum selesai.
+
+- [x] Sampler menerima root `/proc`, DRM, hwmon, ukuran halaman, dan jumlah CPU secara eksplisit; tes snapshot menggunakan filesystem fixture.
+- [x] Sampler menolak ukuran halaman nol; tes `task_sampler_rejects_zero_page_size`.
+- [x] Sampler menolak jumlah logical CPU nol; tes `task_sampler_rejects_zero_logical_cpu_count`.
+- [x] Snapshot menggabungkan CPU, memori, disk, network, GPU, temperatur, dan proses; tes `task_sampler_returns_all_metric_sources_and_skips_first_cpu_delta`.
+- [x] Sampel pertama tidak melaporkan utilisasi CPU/proses palsu sebelum ada delta; tes snapshot pertama.
+- [x] Snapshot menghitung utilisasi CPU agregat dari delta counter; tes `task_sampler_calculates_aggregate_and_per_core_cpu_percent`.
+- [x] Snapshot menghitung utilisasi CPU per-core dari delta counter; tes yang sama memeriksa `cpu0`.
+- [x] Snapshot menyediakan total dan memori tersedia beserta counter swap; tes fixture memeriksa nilai total RAM.
+- [x] Snapshot membaca read/write disk dari `/proc/diskstats`; tes fixture memeriksa byte read.
+- [x] Snapshot membaca RX/TX interface dari `/proc/net/dev`; tes fixture memeriksa byte transmitted.
+- [x] Utilisasi GPU tersedia per kartu DRM bila atribut tersedia; tes fixture memeriksa `card0`.
+- [x] Temperatur hwmon mempertahankan label sensor dan milli-Celsius; tes fixture memeriksa sensor bertanda.
+- [x] Proses diambil dari direktori PID numerik dan diurutkan; tes snapshot memeriksa PID proses fixture.
+- [x] Snapshot proses menyimpan nama, state, dan RSS byte; tes snapshot memeriksa state dan RSS.
+- [x] CPU proses dihitung dari delta counter dengan jumlah CPU logis; tes sampler memeriksa nilai CPU proses.
+- [x] Proses yang keluar tidak tertinggal pada snapshot berikutnya; tes `task_sampler_does_not_keep_processes_that_disappeared`.
+- [x] Start-time `/proc/<pid>/stat` dipakai untuk membedakan PID yang digunakan ulang; tes sampler dan tes kalkulasi PID reuse.
+- [x] Reset counter CPU menghasilkan utilisasi tidak diketahui, bukan angka palsu; tes `task_sampler_reports_process_cpu_as_unknown_after_counter_reset`.
+- [x] End Task memakai `SIGTERM` via argv langsung dan menolak PID 1/current process; tes mock memeriksa argv dan guard PID.
+- [x] Force Kill memakai `SIGKILL`, menolak PID nol, serta melaporkan executable/exit error; tes mock memeriksa sinyal dan jalur error.
 
 ### File manager — 12 butir diverifikasi
 
