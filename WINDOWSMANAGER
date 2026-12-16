@@ -56,7 +56,7 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 ## Phase 3 — File manager native Slint
 
 - [ ] Implementasikan `src/apps/file_manager.rs`.
-- [ ] Resolve direktori Home, Desktop, Documents, Downloads, Pictures, Videos, Music melalui `directories` / `xdg-user-dirs`.
+- [x] Resolve direktori Home, Desktop, Documents, Downloads, Pictures, Videos, Music dari XDG `user-dirs.dirs` dengan ekspansi `$HOME` tervalidasi dan fallback direktori Home; parser memiliki unit test.
 - [ ] Buat listing direktori (nama, ukuran, tanggal modifikasi, tipe) dan navigasi breadcrumb/path.
 - [ ] Implementasikan copy, cut, paste, rename, dan create folder.
 - [ ] Implementasikan safe delete ke FreeDesktop Trash (`~/.local/share/Trash`) menggunakan crate `trash`.

@@ -292,16 +292,64 @@ pub fn default_places() -> Vec<PlaceEntry> {
         home.join("Repositories")
     };
 
+    let user_config_dir = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let user_dirs_path = user_config_dir.join("user-dirs.dirs");
+    let user_dirs = fs::read_to_string(user_dirs_path).unwrap_or_default();
+    let user_dir = |key: &str, fallback: &str| {
+        user_dirs
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once('=')?;
+                (name.trim() == key)
+                    .then(|| parse_user_dir_value(value.trim(), &home))
+                    .flatten()
+            })
+            .unwrap_or_else(|| home.join(fallback))
+    };
+
     let defs = [
         ("home", "Home", home.clone(), "home"),
-        ("workspace", "Workspace", workspace_path, "workspace"),
-        ("projects", "Projects", home.join("Projects"), "projects"),
+        (
+            "desktop",
+            "Desktop",
+            user_dir("XDG_DESKTOP_DIR", "Desktop"),
+            "desktop",
+        ),
+        (
+            "documents",
+            "Documents",
+            user_dir("XDG_DOCUMENTS_DIR", "Documents"),
+            "documents",
+        ),
         (
             "downloads",
             "Downloads",
-            home.join("Downloads"),
+            user_dir("XDG_DOWNLOAD_DIR", "Downloads"),
             "downloads",
         ),
+        (
+            "pictures",
+            "Pictures",
+            user_dir("XDG_PICTURES_DIR", "Pictures"),
+            "pictures",
+        ),
+        (
+            "videos",
+            "Videos",
+            user_dir("XDG_VIDEOS_DIR", "Videos"),
+            "videos",
+        ),
+        (
+            "music",
+            "Music",
+            user_dir("XDG_MUSIC_DIR", "Music"),
+            "music",
+        ),
+        ("workspace", "Workspace", workspace_path, "workspace"),
+        ("projects", "Projects", home.join("Projects"), "projects"),
         ("repositories", "Repositories", repos_path, "repo"),
     ];
 
@@ -314,6 +362,34 @@ pub fn default_places() -> Vec<PlaceEntry> {
             icon_kind: icon_kind.to_string(),
         })
         .collect()
+}
+
+fn parse_user_dir_value(value: &str, home: &Path) -> Option<PathBuf> {
+    let value = value.strip_prefix('"')?.strip_suffix('"')?;
+    let suffix = value
+        .strip_prefix("${HOME}")
+        .or_else(|| value.strip_prefix("$HOME"))?;
+    if !suffix.is_empty() && !suffix.starts_with('/') {
+        return None;
+    }
+
+    let mut expanded_suffix = String::with_capacity(suffix.len());
+    let mut chars = suffix.chars();
+    while let Some(character) = chars.next() {
+        if character == '\\' {
+            expanded_suffix.push(chars.next()?);
+        } else {
+            expanded_suffix.push(character);
+        }
+    }
+
+    if expanded_suffix.contains('$') {
+        return None;
+    }
+
+    let expanded = format!("{}{expanded_suffix}", home.to_str()?);
+    let path = PathBuf::from(expanded);
+    path.is_absolute().then_some(path)
 }
 
 /// Reads real local storage volumes via `df -B1 -P` (direct executable invocation, no shell).
@@ -1967,6 +2043,27 @@ mod tests {
             preferred_terminal: None,
             open_with_apps: Vec::new(),
         }
+    }
+
+    #[test]
+    fn xdg_user_directories_expand_home_and_escaped_paths_safely() {
+        let home = Path::new("/home/test-user");
+        assert_eq!(
+            parse_user_dir_value("\"$HOME/Work Files\"", home),
+            Some(home.join("Work Files"))
+        );
+        assert_eq!(
+            parse_user_dir_value("\"$HOME/Work\\ Docs\"", home),
+            Some(home.join("Work Docs"))
+        );
+        assert_eq!(
+            parse_user_dir_value("\"${HOME}/Work Files\"", home),
+            Some(home.join("Work Files"))
+        );
+        assert_eq!(parse_user_dir_value("\"$HOMEfoo/Documents\"", home), None);
+        assert_eq!(parse_user_dir_value("\"\\$HOME/Documents\"", home), None);
+        assert_eq!(parse_user_dir_value("\"$HOME/$(touch bad)\"", home), None);
+        assert_eq!(parse_user_dir_value("\"relative/path\"", home), None);
     }
 
     #[cfg(unix)]
