@@ -1090,13 +1090,17 @@ mod tests {
     }
 
     fn test_directory(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT_FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
             .as_nanos();
+        let sequence = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
-            "flowork-task-manager-{label}-{}-{unique}",
-            std::process::id()
+            "flowork-task-manager-{label}-{}-{unique}-{sequence}",
+            std::process::id(),
         ))
     }
 }

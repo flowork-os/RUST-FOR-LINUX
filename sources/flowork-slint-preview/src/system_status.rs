@@ -524,15 +524,25 @@ mod tests {
 
     impl CommandFixture {
         fn new() -> Self {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("system clock should be after Unix epoch")
-                .as_nanos();
-            let root = std::env::temp_dir().join(format!(
-                "flowork-system-command-{}-{unique}",
-                std::process::id()
-            ));
-            fs::create_dir_all(&root).expect("create command fixture");
+            use std::sync::atomic::{AtomicU64, Ordering};
+
+            static NEXT_FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
+            let root = loop {
+                let unique = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .expect("system clock should be after Unix epoch")
+                    .as_nanos();
+                let sequence = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
+                let root = std::env::temp_dir().join(format!(
+                    "flowork-system-command-{}-{unique}-{sequence}",
+                    std::process::id()
+                ));
+                match fs::create_dir(&root) {
+                    Ok(()) => break root,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => panic!("create command fixture: {error}"),
+                }
+            };
             let program = root.join("command");
             let arguments = root.join("arguments");
             fs::write(

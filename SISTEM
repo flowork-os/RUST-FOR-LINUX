@@ -123,3 +123,34 @@ dianggap sebagai bukti integrasi live atau kesiapan rilis.
 - [ ] Kontrol brightness logind belum diuji pada perangkat; Bluetooth, notification service, UDisks2 storage actions, Polkit authentication agent, dan native StatusNotifier Watcher/Item belum diimplementasikan.
 - [ ] NetworkManager, UPower, UDisks2, dan Polkit tercatat aktif pada host pemeriksaan; Bluetooth, PipeWire, PipeWire-Pulse, dan WirePlumber tidak aktif. Sesi Wayland live tidak tersedia pada pemeriksaan tersebut.
 - [ ] ISO belum siap: requirement dan integrasi hardware/daemon masih belum lengkap.
+
+## Selesai — stabil dan sudah dieksekusi
+
+### Network dan audio — 20 kontrak unit terverifikasi (2026-12-16)
+
+Suite `system_status::tests` dijalankan lima kali dengan 46/46 tes lulus pada
+setiap proses. Fixture executable memakai direktori unik yang dibuat atomik
+agar tes paralel tidak saling menimpa. Kontrak berikut menguji parser dan argv
+`nmcli`/`pactl`; ini bukan bukti layanan NetworkManager D-Bus, PipeWire-Pulse,
+pergantian perangkat, notifikasi real-time, atau operasi daemon live.
+
+- [x] Status konektivitas `full` dipetakan sebagai internet terhubung.
+- [x] Status `limited` dibedakan dari konektivitas penuh.
+- [x] Status `portal` dilaporkan sebagai captive portal.
+- [x] Status `none` dilaporkan sebagai terputus.
+- [x] Status `unknown` tetap ditandai tidak tersedia, bukan terhubung.
+- [x] Nilai konektivitas yang malformed ditolak.
+- [x] Radio Wi-Fi `enabled` dipetakan aktif.
+- [x] Radio Wi-Fi `disabled` dipetakan nonaktif.
+- [x] Nilai radio Wi-Fi yang tidak dikenal ditolak.
+- [x] Volume sink multi-channel dirata-ratakan dari persentase channel.
+- [x] Nilai volume hasil parse dibatasi pada rentang 0–100%.
+- [x] Output volume malformed ditolak.
+- [x] Status mute `yes` dipetakan muted.
+- [x] Status mute `no` dipetakan unmuted.
+- [x] Status mute yang malformed ditolak.
+- [x] Permintaan volume negatif ditolak sebelum menjalankan perintah.
+- [x] Permintaan volume di atas 100% ditolak sebelum menjalankan perintah.
+- [x] Batas volume 0% dan 100% menghasilkan argv `pactl` yang tepat.
+- [x] Toggle mute menggunakan argv langsung ke default sink, tanpa shell.
+- [x] Toggle radio Wi-Fi on/off menggunakan argv langsung ke `nmcli`, tanpa shell.

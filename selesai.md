@@ -245,33 +245,12 @@ meliputi graph crate Rust aktif, bukan paket host/runtime atau dependency ISO.
 - [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus; kedua suite renderer default dan `renderer-wgpu` masing-masing lulus 188/188 (diverifikasi ulang 2026-12-16). Cakupan termasuk launcher Wayland-only, parsing field code `.desktop`, fondasi parser metrik Task Manager, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.
 - [x] Parser status sistem mencakup baterai, konektivitas NetworkManager, Wi-Fi radio, output pactl, dan batas volume pada renderer default dan `renderer-wgpu`. Tes parser/argv ini tidak membuktikan integrasi D-Bus, PipeWire, daemon live, atau kontrol hardware.
 
-### Network dan audio — 20 kontrak unit terverifikasi
+### Network dan audio — 20 kontrak unit
 
-Kontrak ini menguji parser status dan argv perintah `nmcli`/`pactl` dengan
-executable fixture, tanpa mengubah status audio atau radio host. Integrasi
-daemon live, pilihan/pergantian perangkat, notifikasi real-time, dan eksekusi
-kontrol pada worker UI tetap belum diverifikasi.
-
-- [x] Status konektivitas `full` dipetakan sebagai internet terhubung.
-- [x] Status `limited` dibedakan dari konektivitas penuh.
-- [x] Status `portal` dilaporkan sebagai captive portal.
-- [x] Status `none` dilaporkan sebagai terputus.
-- [x] Status `unknown` tetap ditandai tidak tersedia, bukan terhubung.
-- [x] Nilai konektivitas yang malformed ditolak.
-- [x] Radio Wi-Fi `enabled` dipetakan aktif.
-- [x] Radio Wi-Fi `disabled` dipetakan nonaktif.
-- [x] Nilai radio Wi-Fi yang tidak dikenal ditolak.
-- [x] Volume sink multi-channel dirata-ratakan dari persentase channel.
-- [x] Nilai volume hasil parse dibatasi pada rentang 0–100%.
-- [x] Output volume malformed ditolak.
-- [x] Status mute `yes` dipetakan muted.
-- [x] Status mute `no` dipetakan unmuted.
-- [x] Status mute yang malformed ditolak.
-- [x] Permintaan volume negatif ditolak sebelum menjalankan perintah.
-- [x] Permintaan volume di atas 100% ditolak sebelum menjalankan perintah.
-- [x] Batas volume 0% dan 100% menghasilkan argv `pactl` yang tepat.
-- [x] Toggle mute menggunakan argv langsung ke default sink, tanpa shell.
-- [x] Toggle radio Wi-Fi on/off menggunakan argv langsung ke `nmcli`, tanpa shell.
+Kontrak parser dan argv `nmcli`/`pactl` dipindahkan ke bagian selesai pada
+[SISTEM](./SISTEM). Verifikasi ulang meluluskan 46/46 tes status pada lima
+pengulangan; integrasi daemon dan perangkat live tetap menjadi pekerjaan
+terbuka.
 
 ### Brightness — 10 kontrak unit dan jalur UI
 
