@@ -1,0 +1,33 @@
+[package]
+name = "flowork-slint-preview"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+# Experimental build path; keep the existing renderer as the default until runtime gates pass.
+renderer-wgpu = ["slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = "1"
+slint = { version = "=1.19.1", default-features = false, features = [
+    "accessibility",
+    "backend-winit-wayland",
+    "compat-1-2",
+    "renderer-femtovg",
+    "renderer-software",
+    "std",
+    "system-tray",
+] }
+serde_json = "1"
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "sync", "time"] }
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
+tar = "0.4"
+zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[patch.crates-io]
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }

@@ -1,0 +1,141 @@
+STRICT CONSTRAINT — ZERO X11 & ZERO GTK:
+- Do NOT enable `xwayland` or any X11 features/backends in Smithay, Slint, or wgpu. Pure Wayland / DRM / KMS only.
+- Do NOT add any GTK, Qt, or libappindicator dependencies (direct or transitive). All UI (including Polkit dialogs, notifications, and tray menus) must be rendered natively in Slint and communicate purely via D-Bus (`zbus`) or Wayland protocols.
+
+### Core Architectural Rules
+1. **Strict Separation of Concerns:**
+   - **Compositor (`smithay`)**: Handles DRM/KMS, `libseat`/`logind` session, `libinput`, Wayland protocols (`wlr-layer-shell`, `wl_data_device`, `zwp_primary_selection_v1`, `zwlr_screencopy_manager_v1`).
+   - **System Backend (`tokio` + `zbus`)**: Runs on a dedicated async runtime, communicating with Linux system daemons via D-Bus / native APIs.
+   - **UI Shell (`slint`)**: Purely reactive. Receives state updates via channels (`slint::invoke_from_event_loop` / `tokio::sync::mpsc`) and sends user actions back to the backend.
+2. **Non-Blocking:** NEVER block the Smithay event loop or the Slint UI thread with synchronous D-Bus or I/O calls.
+3. **Modular Crate/Module Structure:** Put each system service in its own module under `src/services/` (e.g., `audio.rs`, `network.rs`, `power.rs`, `bluetooth.rs`, `notifications.rs`, `storage.rs`, `polkit.rs`, `brightness.rs`) with a clean trait/event interface.
+4. **Graceful Degradation:** If a daemon (e.g., `BlueZ`, `UPower` on a desktop PC, or `backlight`) is missing or unavailable, log a warning and disable that feature cleanly without panicking.
+
+---
+
+### Detailed System Modules to Implement
+
+#### 1. Session, Display & Input (Inside Smithay Compositor)
+- **Session & GPU:** Use Smithay's `libseat` / `udev` + `DRM/KMS` backend so the compositor runs rootless via `seatd` or `systemd-logind`.
+- **Mouse, Touchpad & Keyboard:** Use Smithay's `libinput` backend (`input` crate). Expose runtime configuration hooks for:
+  - Touchpad: `tap_to_click`, `natural_scrolling`, `disable_while_typing`, `scroll_method`.
+  - Mouse: pointer acceleration speed & profile.
+  - Keyboard: XKB layout, repeat rate, and repeat delay.
+- **Clipboard & Drag-and-Drop:** Enable `wl_data_device` and `zwp_primary_selection_v1` in Smithay's Wayland state.
+- **Screenshot & Screencast:** Implement `zwlr_screencopy_manager_v1` in Smithay so screenshot tools and `xdg-desktop-portal-wlr` + PipeWire screen sharing work natively.
+
+#### 2. Audio & Volume (`src/services/audio.rs`)
+- **Backend:** `PipeWire` + `WirePlumber` (use `pipewire-rs` or `libpulse-binding` via `pipewire-pulse`, or a clean async `wpctl` / D-Bus wrapper if simpler for initial stability).
+- **Features:**
+  - Real-time listener for default sink (output) and source (input) volume & mute state.
+  - Set volume (0–100%), toggle mute, list and switch audio output/input devices.
+
+#### 3. Network: LAN & Wi-Fi (`src/services/network.rs`)
+- **Backend:** `NetworkManager` via `zbus` (`org.freedesktop.NetworkManager`).
+- **Features:**
+  - Detect active connection type (Ethernet/LAN, Wi-Fi, Disconnected) and connectivity state.
+  - For Wi-Fi: toggle radio, scan access points (SSID, signal strength, security type), connect/disconnect.
+  - Emit real-time D-Bus signal updates to Slint UI.
+
+#### 4. Power, Battery & Session Control (`src/services/mod.rs` + logind)
+- **Battery (`UPower`):** Connect via `zbus` (`org.freedesktop.UPower`). Monitor battery percentage, charging/discharging state, and time remaining.
+- **Session Actions (`logind`):** Connect via `zbus` (`org.freedesktop.login1.Manager`). Implement `PowerOff`, `Reboot`, `Suspend`, and listen for `PrepareForSleep` / lid switch events.
+
+#### 5. Display Brightness (`src/services/brightness.rs`)
+- **Internal Displays:** Read current & max brightness from `/sys/class/backlight/*`. Write brightness using `logind`'s `org.freedesktop.login1.Session.SetBrightness` via `zbus` (avoids needing root permissions).
+- **External Monitors (Optional fallback):** Support DDC/CI hook (e.g., via `ddcutil` or `ddc-hi`) if no `/sys/class/backlight` device exists.
+
+#### 6. Bluetooth (`src/services/bluetooth.rs`)
+- **Backend:** `BlueZ` via `bluer` crate (or `zbus` `org.bluez`).
+- **Features:** Toggle adapter power, start/stop discovery, list paired & nearby devices, pair, connect/disconnect, and read device battery level if exposed.
+
+#### 7. Notification Daemon (`src/services/notifications.rs`)
+- **Backend:** Implement the freedesktop `org.freedesktop.Notifications` D-Bus server using `zbus`.
+- **Features:** Handle `Notify`, `CloseNotification`, `GetCapabilities`, and `GetServerInformation`. Forward incoming notifications (app name, icon, summary, body, urgency, timeout, actions) to Slint UI overlays, and emit `ActionInvoked` / `NotificationClosed` signals.
+
+#### 8. USB / Removable Storage (`src/services/storage.rs`)
+- **Backend:** `UDisks2` via `zbus` (`org.freedesktop.UDisks2`).
+- **Features:** Listen for `InterfacesAdded`/`InterfacesRemoved` to detect USB/external drives, and expose `Mount`, `Unmount`, and `PowerOff` (safe eject) actions to the UI.
+
+#### 9. Polkit Authentication Agent (`src/services/polkit.rs`)
+- **Backend:** Register as `org.freedesktop.PolicyKit1.AuthenticationAgent` via `zbus`.
+- **Features:** Intercept `BeginAuthentication` requests and trigger a native Slint password dialog to authorize privileged operations.
+
+#### 10. System Tray (`src/services/tray.rs`)
+- **Backend:** Implement `org.kde.StatusNotifierWatcher` / `StatusNotifierItem` (SNI) via `zbus` to render background app icons and menus in the Slint shell panel.
+
+---
+
+### Execution Plan (Work Step-by-Step)
+Do NOT implement everything in one giant commit. Follow these phases and run `cargo check` after each phase to guarantee a clean build:
+
+- **Phase 1 (Core):** Verify Smithay compositor setup (`libseat`/DRM, `libinput` config, `wl_data_device`, `wlr-layer-shell`, `zwlr_screencopy_manager_v1`) and establish the async `tokio` + `zbus` + Slint state bridge.
+- **Phase 2 (Essential Services):** Implement `audio.rs`, `network.rs`, `power.rs`, and `brightness.rs`, and bind their reactive properties to Slint UI callbacks.
+- **Phase 3 (Full Desktop Services):** Implement `notifications.rs`, `bluetooth.rs`, `storage.rs`, `polkit.rs`, and `tray.rs`.
+
+Start by inspecting the current repository structure, `Cargo.toml`, and existing Smithay/Slint code, then propose the exact dependencies to add and begin **Phase 1**.
+
+---
+
+## Implementation and ISO Readiness Status
+
+Status checked on 2026-12-16. “Present” means source code exists; it does not
+mean the feature has passed an end-to-end hardware or daemon integration test.
+
+### Phase 1 — Core
+
+| Requirement | Current status |
+|---|---|
+| Rootless DRM/KMS with libseat/udev and libinput | Implemented in the DRM compositor. Bounded TTY tests cover startup and input routing. XKB layout, keyboard repeat, touchpad options, scroll method, and pointer acceleration can be configured through `FLOWORK_*` session environment settings at startup/device-add; no live settings UI/IPC exists yet. Hardware application of each setting still needs device-specific testing. |
+| `wl_data_device` and drag-and-drop | Smithay state and handlers are registered. |
+| `zwp_primary_selection_v1` | Registered and follows keyboard focus; compositor DRM test suite compiles and passes after this integration. |
+| `wlr-layer-shell` | Smithay handler/global are registered. Layer surfaces are mapped with `LayerMap`, arranged, rendered through Smithay's space renderer, hit-tested by layer order, and keyboard-interactivity is observed on click. XDG popups parented to layer surfaces are tracked and configured. Current compositor has one output. No live layer-shell client session has verified the protocol lifecycle yet. Existing panel still uses ordinary XDG surfaces. |
+| `zwlr_screencopy_manager_v1` | Implemented output and clipped logical-region capture into client `wl_shm` ARGB8888/XRGB8888 buffers. DMA-BUF capture and cursor-overlay requests are not supported; direct-scanout frames may fail. Unit tests cover scale/clipping, pixel conversion, and invalid stride. No live screencopy client has validated it on DRM. |
+| Portal/PipeWire screencast | Not implemented. No `xdg-desktop-portal` screencast session manager or PipeWire stream negotiation exists. |
+| Async `tokio` + `zbus` service/UI bridge | Shell has a dedicated Tokio runtime, system/session D-Bus connections, an async command channel, and Slint-polled events. Reboot, power-off, suspend, and logout requests now call logind and report completion/errors to the UI. Other service proxies and daemon signal subscriptions remain unimplemented. |
+
+### Phase 2 — Essential Services
+
+| Requirement | Current status |
+|---|---|
+| Audio | Shell can read/set default output volume and mute through `pactl`. Device enumeration/switching and real-time sink/source updates are absent. PipeWire, PipeWire-Pulse, and WirePlumber were inactive on the host checked. |
+| Network | Shell reads NetworkManager connectivity/Wi-Fi radio and can toggle the radio through `nmcli`. Active link type, AP scan, connect/disconnect, and real-time updates are absent. |
+| Power and battery | Reboot, power-off, suspend, and logout requests are sent asynchronously to logind via D-Bus; errors return to the confirmation UI. Battery status is read from sysfs when available. UPower monitoring, remaining time, lid events, and `PrepareForSleep` are absent. Live daemon authorization/actions still need verification. |
+| Brightness | Not implemented. |
+| Non-blocking controls | Volume/mute and Wi-Fi radio commands run on worker threads. Power actions use the dedicated Tokio/zbus service bridge. All results return to Slint's event loop without blocking it. |
+
+### Phase 3 — Full Desktop Services
+
+Bluetooth controls, the freedesktop notification service, UDisks2 removable
+storage actions, a Polkit authentication agent, and a native StatusNotifier
+Watcher/Item implementation are not present in the compositor/shell source.
+Their runtime service files or third-party utilities do not substitute for
+these protocol implementations.
+
+### Validation and Release Gate
+
+- DRM compositor tests after primary-selection and input-setting integration:
+  20/20 pass.
+- DRM compositor tests include parsing checks for the new environment-based
+  keyboard and libinput configuration options; this does not replace testing
+  the options on actual devices.
+- DRM and nested Winit compositor `cargo check` both pass with layer-shell
+  enabled; a live layer-shell client test remains required.
+- DRM compositor tests after screencopy protocol integration: 23/23 pass,
+  including region clipping/scaling, ARGB/XRGB byte conversion, and invalid
+  buffer-stride rejection. Protocol operation still needs a live Wayland
+  screencopy client on DRM.
+- Slint shell suite: 64/64 pass, including the Wayland-only launcher,
+  logind-action mapping, and explicit application allowlist tests.
+- System-status parser tests pass, but they do not prove D-Bus, PipeWire, or
+  hardware-control integration.
+- Host services checked: NetworkManager, UPower, UDisks2, and Polkit active;
+  Bluetooth, PipeWire, PipeWire-Pulse, and WirePlumber inactive. No live local
+  Wayland session was available for end-to-end checks at that time.
+
+**Do not build or release an ISO yet.** The listed phases are incomplete, and
+required protocols, daemons, and hardware paths have not passed integration
+tests. Automated suites currently pass, but parser/build tests are not proof of
+live functionality. Reassess this gate only after each requirement has an
+implementation, focused automated tests, and an applicable live-session or
+daemon integration test.

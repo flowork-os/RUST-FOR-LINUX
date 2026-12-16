@@ -1,0 +1,8 @@
+/build/
+/REPO
+/promp.md
+/upload-workspace.sh
+/sources/flowork-runtime/
+**/target/
+**/__pycache__/
+*.py[cod]

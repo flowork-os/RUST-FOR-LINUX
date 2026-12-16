@@ -1,0 +1,21 @@
+ 
+KITA AKAN BUILD LINUX MENGUNAKAN KERNEL RUST , Smithay (compositor) dan Slint dengan rendering wgpu (UI). HARAM MENGUNAKAN X11, GTK PROJECT ADA DI  /home/mrflow/flowork-rust-workspace/sources
+
+GOAL KITA AGAR CHROME, VISUAL CODE, MRFLOW, MRFLOW CLI, CONECTOR, 9 ROUTER DAN CLI BAWAAN (ALACRITTY) BERFUNGSI NORMAL DAN HANYA MEMBAWA APLIKASI INI SAJA SAAT DI JADIKAN ISO
+
+SEMUA YANG DISINI HARUS BERFUNGSI DAN TERVERIFIKASI /home/mrflow/flowork-rust-workspace/WINDOWSMANAGER DAN /home/mrflow/flowork-rust-workspace/SISTEM
+
+STRICT CONSTRAINT — ZERO X11 & ZERO GTK:
+- Do NOT enable `xwayland` or any X11 features/backends in Smithay, Slint, or wgpu. Pure Wayland / DRM / KMS only.
+- Do NOT add any GTK, Qt, or libappindicator dependencies (direct or transitive). All UI (including Polkit dialogs, notifications, and tray menus) must be rendered natively in Slint and communicate purely via D-Bus (`zbus`) or Wayland protocols.
+
+## Workspace Upload Procedure
+
+- Upload workspace changes only with `/home/mrflow/flowork-rust-workspace/upload-workspace.sh`. Do not use a separate `git push` workflow.
+- Before starting implementation, run the uploader to sync any pending workspace changes. After implementation and verification, run it again to publish the completed changes.
+- The uploader stages additions, modifications, and deletions (`git add --all`), then commits and pushes the current branch without force. A locally deleted tracked file is therefore deleted from the remote on successful push.
+- Keep `upload-workspace.sh` and `REPO` ignored and untracked. `REPO` contains the GitHub URL and PAT; never print, copy into logs, stage, commit, or upload its contents. The uploader reads the PAT without displaying it.
+- Install Git LFS before uploading if the repository uses LFS-tracked files. Resolve authentication, LFS, or push errors before claiming the workspace is synced.
+
+
+CARA KERJA SEBELUM MULAI KERJA PASTIKAN DULU DI PUSH KE  https://github.com/flowork-os/RUST-FOR-LINUX AGAR JIKA ADA KESALAHAN BISA MABIL DARI SITU, DAN SETELEH KERJA JUGA WAJIB PUSH , UNTUK API GUNAKAN /home/mrflow/flowork-rust-workspace/REPO TANPA MEMBACA UTUH DEMI KEAMANAN,  SETIAP PERUBAHAN WAJIB UPDATE /home/mrflow/flowork-rust-workspace/ARCHITECT.md ATAU /home/mrflow/flowork-rust-workspace/README.md JIKA DI ERLUKAN 

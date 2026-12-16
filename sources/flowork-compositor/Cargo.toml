@@ -1,0 +1,36 @@
+[package]
+name = "flowork-compositor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["drm"]
+drm = [
+    "smithay/backend_drm",
+    "smithay/backend_egl",
+    "smithay/backend_gbm",
+    "smithay/backend_libinput",
+    "smithay/backend_session_libseat",
+    "smithay/backend_udev",
+    "smithay/renderer_gl",
+    "dep:signal-hook",
+]
+drm-probe = ["smithay/backend_session_libseat", "smithay/backend_udev"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("nested-winit", "xwayland-compat"))'] }
+
+[dependencies]
+smithay = { version = "=0.7.0", default-features = false, features = ["desktop", "wayland_frontend", "use_system_lib"] }
+wayland-protocols-wlr = { version = "=0.3.12", features = ["server"] }
+serde_json = "1"
+png = "0.18"
+signal-hook = { version = "0.3", optional = true }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[[bin]]
+name = "flowork-drm-probe"
+path = "src/bin/drm_probe.rs"
+required-features = ["drm-probe"]

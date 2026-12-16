@@ -1,0 +1,60 @@
+STRICT CONSTRAINT — ZERO X11 & ZERO GTK:
+- Do NOT enable `xwayland` or any X11 features/backends in Smithay, Slint, or wgpu. Pure Wayland / DRM / KMS only.
+- Do NOT add any GTK, Qt, or libappindicator dependencies (direct or transitive). All UI (including Polkit dialogs, notifications, and tray menus) must be rendered natively in Slint and communicate purely via D-Bus (`zbus`) or Wayland protocols.
+
+### STRICT HARD CONSTRAINTS (NON-NEGOTIABLE)
+1. **100% PURE WAYLAND ONLY:** Do NOT enable, link, or depend on **X11** or **XWayland** (`xwayland` feature in Smithay MUST be disabled).
+2. **ZERO GTK:** Do NOT use GTK, `gtk-rs`, `libadwaita`, or `xdg-desktop-portal-gtk` anywhere in the codebase or runtime dependencies. All UI—including dialogs, file manager, task manager, and portal file pickers—MUST be native **Slint** + Rust.
+3. **Non-Blocking Architecture:** Keep Smithay's compositor loop and Slint's UI thread completely non-blocking. Run filesystem scans, process polling, and D-Bus calls on `tokio` background tasks and push updates via channels.
+
+---
+
+### Modules to Architect & Implement
+
+#### 1. Pure Wayland Window Management (Inside Smithay Compositor)
+Implement full desktop window lifecycle controls using pure Wayland protocols:
+- **`xdg-shell` (`xdg_toplevel`):**
+  - Handle `set_maximized` / `unset_maximized` (respecting panel/bar exclusive zones from `wlr-layer-shell`).
+  - Handle `set_fullscreen` / `unset_fullscreen`.
+  - Handle `set_minimized` (remove window from active render list without closing it, and track its minimized state).
+  - Handle interactive `move` and `resize` (pointer grab + edge/corner resize cursors) and `close`.
+- **`xdg-decoration-unstable-v1` (Server-Side Decorations / SSD):**
+  - Prefer **SSD** (`Mode::ServerSide`) so the compositor renders a unified, minimalist titlebar with Minimize, Maximize/Restore, and Close buttons. Gracefully support CSD if a client refuses SSD.
+- **`wlr-foreign-toplevel-management-unstable-v1`:**
+  - Expose all open windows (title, app_id, active, minimized, maximized states) to the Slint taskbar/panel so users can click to focus, minimize, or restore windows.
+- **Window Switcher (`Alt+Tab`):**
+  - Maintain a MRU (Most Recently Used) focus history stack in Smithay state and trigger a lightweight Slint overlay on `Alt+Tab`.
+
+#### 2. Native Slint App Launcher (`src/apps/launcher.rs`)
+- Parse `.desktop` entries from `/usr/share/applications` and `~/.local/share/applications` using `freedesktop-desktop-entry`.
+- Resolve application icons using `freedesktop-icons` (SVG/PNG, no GTK icon theme dependency).
+- Filter out `NoDisplay=true` entries and spawn selected apps cleanly as detached child processes with `WAYLAND_DISPLAY` set (and `GDK_BACKEND=wayland`, `QT_QPA_PLATFORM=wayland` env vars to enforce Wayland).
+
+#### 3. Native Slint File Manager (`src/apps/file_manager.rs`)
+Build a fast, lightweight file manager following FreeDesktop standards:
+- **XDG User Dirs:** Resolve `Home`, `Desktop`, `Documents`, `Downloads`, `Pictures`, `Videos`, `Music` via `directories` / `xdg-user-dirs`.
+- **Navigation & Operations:** Directory listing (name, size, modified date, type), breadcrumb/path bar, copy, cut, paste, rename, create folder, and safe delete to FreeDesktop Trash (`~/.local/share/Trash`) using the `trash` crate.
+- **Live Updates:** Watch the active directory using the `notify` crate (`inotify`) so UI refreshes automatically on file changes.
+- **MIME & Opening Files:** Detect file types (`mime_guess` / `xdg-mime`) and open files with their default Wayland application (`open` crate or custom `.desktop` MIME lookup).
+- **Thumbnails & Storage:** Cache image thumbnails under `~/.cache/thumbnails` asynchronously, and integrate with `UDisks2` (`zbus`) in the sidebar to list, mount, and safely eject USB/external drives.
+
+#### 4. Native Slint Task Manager / System Monitor (`src/apps/task_manager.rs`)
+Build a real-time system monitor reading directly from Linux `/proc` and `/sys` (zero external daemon bloat):
+- **Metrics (`sysinfo` crate):**
+  - Real-time CPU usage (overall & per-core), RAM & Swap usage, Disk I/O, and Network RX/TX rates.
+  - GPU utilization (read `/sys/class/drm/card*/device/gpu_busy_percent` where available) and hardware temperatures (`hwmon`).
+- **Process List:** Display PID, Name, CPU%, Memory, and Status, with sorting and search/filter in Slint.
+- **Process Control:** Implement **End Task** (`SIGTERM` / signal 15) and **Force Kill** (`SIGKILL` / signal 9) using `nix` or `sysinfo`.
+
+#### 5. Pure Slint XDG Desktop Portal (`src/services/portal.rs`) — *Replaces GTK Portal*
+- Implement a minimal `org.freedesktop.impl.portal.FileChooser` D-Bus service via `zbus` that opens our native **Slint File Picker** dialog when Wayland apps (e.g., browsers) request Open File / Save File dialogs—ensuring zero GTK dependency.
+
+---
+
+### Execution Plan (Step-by-Step)
+Do NOT write everything at once. Verify each phase with `cargo check` before moving on:
+- **Phase 1:** Implement Pure Wayland Window Management in Smithay (`xdg-shell` min/max/fullscreen/move/resize, `xdg-decoration` SSD, `wlr-foreign-toplevel-management`, `Alt+Tab` stack). Confirm `xwayland` is completely disabled in `Cargo.toml`.
+- **Phase 2:** Build the native Slint **Task Manager** (`sysinfo` + `SIGTERM`/`SIGKILL`) and **App Launcher** (`.desktop` + icons).
+- **Phase 3:** Build the native Slint **File Manager** (`notify`, `trash`, `UDisks2`, thumbnails) and the Slint-backed `xdg-desktop-portal` FileChooser.
+
+Inspect the current project first, confirm zero X11/GTK crates exist in `Cargo.toml`, and begin **Phase 1**.

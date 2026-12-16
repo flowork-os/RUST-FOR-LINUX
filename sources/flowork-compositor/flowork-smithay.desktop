@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Flowork Desktop
+Comment=Flowork native Wayland desktop
+Exec=/opt/floworkos/engine/flowork-compositor/flowork-session.sh
+TryExec=/opt/floworkos/engine/flowork-compositor/flowork-session.sh
+Type=Application

@@ -1,0 +1,12 @@
+[submodule "sources/linux-rust-for-linux"]
+	path = sources/linux-rust-for-linux
+	url = https://github.com/Rust-for-Linux/linux.git
+[submodule "sources/smithay"]
+	path = sources/smithay
+	url = https://github.com/Smithay/smithay.git
+[submodule "sources/slint"]
+	path = sources/slint
+	url = https://github.com/slint-ui/slint.git
+[submodule "sources/wgpu"]
+	path = sources/wgpu
+	url = https://github.com/gfx-rs/wgpu.git
