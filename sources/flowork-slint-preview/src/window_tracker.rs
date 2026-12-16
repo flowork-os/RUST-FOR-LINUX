@@ -15,6 +15,8 @@ pub struct RunningWindow {
     pub minimized: bool,
     pub maximized: bool,
     pub fullscreen: bool,
+    pub switcher_active: bool,
+    pub switcher_selected: bool,
 }
 
 pub fn list_running_windows() -> Result<Vec<RunningWindow>, String> {
@@ -166,6 +168,14 @@ fn parse_running_windows(raw: &str) -> Result<Vec<RunningWindow>, String> {
                     .get("is_fullscreen")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                switcher_active: window
+                    .get("is_switcher_active")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                switcher_selected: window
+                    .get("is_switcher_selected")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })
         })
         .collect())
@@ -196,6 +206,8 @@ mod tests {
                     minimized: false,
                     maximized: false,
                     fullscreen: false,
+                    switcher_active: false,
+                    switcher_selected: false,
                 },
                 RunningWindow {
                     id: "8".to_string(),
@@ -204,6 +216,8 @@ mod tests {
                     minimized: false,
                     maximized: false,
                     fullscreen: false,
+                    switcher_active: false,
+                    switcher_selected: false,
                 },
             ]
         );
@@ -250,7 +264,9 @@ mod tests {
                 "is_focused": true,
                 "is_minimized": true,
                 "is_maximized": false,
-                "is_fullscreen": true
+                "is_fullscreen": true,
+                "is_switcher_active": true,
+                "is_switcher_selected": true
             }]
         }))
         .unwrap();
@@ -264,6 +280,8 @@ mod tests {
                 minimized: true,
                 maximized: false,
                 fullscreen: true,
+                switcher_active: true,
+                switcher_selected: true,
             }]
         );
     }
@@ -283,6 +301,8 @@ mod tests {
                 minimized: false,
                 maximized: false,
                 fullscreen: false,
+                switcher_active: false,
+                switcher_selected: false,
             }
         );
     }

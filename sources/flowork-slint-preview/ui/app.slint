@@ -152,6 +152,8 @@ export component MainWindow inherits Window {
     in property <string> launcher-status-message: "";
     in property <bool> launcher-status-is-error: false;
     in property <[RunningAppEntry]> running-apps: [];
+    in property <bool> switcher-open: false;
+    in property <string> switcher-selected-title: "";
 
     // Top-panel system status
     in property <SystemStatusData> system-status: {
@@ -1044,6 +1046,71 @@ export component MainWindow inherits Window {
 
             close => { root.presentation-close(); }
             copy-content(content) => { root.agent-copy-code(content); }
+        }
+
+        if root.switcher-open : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: #00000066;
+
+            Rectangle {
+                width: min(760px, parent.width - 48px);
+                height: 184px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: FloworkTheme.radius-window;
+                background: FloworkTheme.glass-surface;
+                border-width: 1px;
+                border-color: FloworkTheme.glass-border-subtle;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+
+                    Text {
+                        text: "WINDOW SWITCHER";
+                        color: FloworkTheme.accent-primary;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        text: root.switcher-selected-title;
+                        color: FloworkTheme.text-primary;
+                        font-size: 18px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for app in root.running-apps : Rectangle {
+                            visible: app.switcher-active;
+                            width: 148px;
+                            height: 48px;
+                            border-radius: FloworkTheme.radius-sm;
+                            background: app.switcher-selected
+                                ? FloworkTheme.glass-surface-selected
+                                : FloworkTheme.glass-surface-deep;
+                            border-width: app.switcher-selected ? 1px : 0px;
+                            border-color: FloworkTheme.accent-primary;
+
+                            Text {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                text: app.title;
+                                color: FloworkTheme.text-primary;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if root.workflow-error-open : Rectangle {

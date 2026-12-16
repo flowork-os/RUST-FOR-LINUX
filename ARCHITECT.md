@@ -94,14 +94,15 @@ fullscreen/unfullscreen, dan minimize sudah ditambahkan, termasuk pemulihan
 geometri serta area kerja di bawah panel. IPC compositor juga menyediakan
 toggle fullscreen dan status fullscreen pada daftar window. Taskbar Slint
 membaca status tersebut dan menyediakan kontrol toggle fullscreen. `Alt+Tab`
-dan `Shift+Alt+Tab` berpindah berdasarkan riwayat fokus MRU; overlay Slint
-belum ada. Compositor mendaftarkan `xdg-decoration-unstable-v1`, memilih SSD
-sebagai mode awal, dan menerima pilihan CSD client. Protokol
+dan `Shift+Alt+Tab` berpindah berdasarkan riwayat fokus MRU; shell menampilkan
+overlay Slint untuk pilihan aktif yang disinkronkan melalui IPC. Compositor
+mendaftarkan `xdg-decoration-unstable-v1`, memilih SSD sebagai mode awal, dan menerima pilihan CSD client. Protokol
 `wlr-foreign-toplevel-management` menyediakan metadata/state window dan
 meneruskan request activate, minimize, maximize, fullscreen, serta close ke
 aksi compositor. Build DRM dan unit test compositor/shell lulus, tetapi
 handshake serta aksi kedua protokol belum diverifikasi dengan klien Wayland
-live atau perangkat DRM; titlebar SSD juga belum dirender compositor.
+live atau perangkat DRM; timing overlay dan titlebar SSD juga belum divalidasi
+secara live.
 
 Build DRM yang digunakan untuk validasi memilih feature DRM secara eksplisit
 dan tidak menyertakan backend kompatibilitas display lama:

@@ -1144,6 +1144,8 @@ fn to_slint_running_apps(windows: &[RunningWindow]) -> ModelRc<RunningAppEntry> 
             minimized: window.minimized,
             maximized: window.maximized,
             fullscreen: window.fullscreen,
+            switcher_active: window.switcher_active,
+            switcher_selected: window.switcher_selected,
         })
         .collect::<Vec<_>>();
     ModelRc::new(VecModel::from(entries))
@@ -1153,6 +1155,13 @@ fn sync_running_apps(ui: &MainWindow, header: &HeaderWindow) {
     match list_running_windows() {
         Ok(windows) => {
             let running_apps = to_slint_running_apps(&windows);
+            let selected_title = windows
+                .iter()
+                .find(|window| window.switcher_selected)
+                .map(|window| display_title(&window.title))
+                .unwrap_or_default();
+            ui.set_switcher_open(windows.iter().any(|window| window.switcher_active));
+            ui.set_switcher_selected_title(SharedString::from(selected_title));
             ui.set_running_apps(running_apps.clone());
             header.set_running_apps(running_apps);
         }

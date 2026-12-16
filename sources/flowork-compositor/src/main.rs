@@ -1459,6 +1459,11 @@ impl FloworkState {
             self.alt_tab_index = focused_id
                 .and_then(|id| candidates.iter().position(|candidate| *candidate == id))
                 .unwrap_or(0);
+            if candidates.len() < 2 {
+                self.alt_tab_candidates.clear();
+                self.alt_tab_index = 0;
+                return;
+            }
             self.alt_tab_candidates = candidates;
             self.alt_tab_active = true;
         }
@@ -1549,6 +1554,9 @@ impl FloworkState {
                             && state.fullscreen_restore_geometry.is_none()
                     }),
                     "is_fullscreen": state.is_some_and(|state| state.fullscreen_restore_geometry.is_some()),
+                    "is_switcher_active": self.alt_tab_active,
+                    "is_switcher_selected": self.alt_tab_active
+                        && self.alt_tab_candidates.get(self.alt_tab_index) == Some(id),
                 }))
             })
             .collect()

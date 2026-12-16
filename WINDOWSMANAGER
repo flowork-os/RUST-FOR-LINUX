@@ -32,9 +32,10 @@ ada. Taskbar Slint kini menampilkan status fullscreen dan menyediakan aksi
 toggle fullscreen melalui IPC compositor. Smithay mendaftarkan xdg-decoration
 dengan SSD sebagai pilihan awal dan menghormati pilihan CSD client. Protokol
 `wlr-foreign-toplevel-management` mengekspos metadata/state dan aksi taskbar
-untuk activate, minimize, maximize, fullscreen, dan close. Build/unit test
-berhasil, tetapi handshake/aksi protokol di klien Wayland live masih tertunda;
-titlebar SSD belum dirender dan overlay Slint Alt+Tab belum ada.
+untuk activate, minimize, maximize, fullscreen, dan close. Overlay Slint
+Alt+Tab kini menampilkan pilihan MRU yang disinkronkan melalui IPC; build/unit
+test berhasil, tetapi handshake/aksi protokol dan timing overlay pada klien
+Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Integrasi visual theme native
 
