@@ -113,6 +113,15 @@
 
 ## Selesai — stabil dan sudah dieksekusi
 
+### Dependency graph Rust — 3 konfigurasi diverifikasi
+
+`cargo tree --locked -e features` dijalankan pada 2026-12-16. Pemeriksaan ini
+meliputi graph crate Rust aktif, bukan paket host/runtime atau dependency ISO.
+
+- [x] Graph compositor DRM (`--no-default-features --features drm`) tidak memuat GTK, Qt, X11/XWayland, atau libappindicator.
+- [x] Graph Slint Wayland default tidak memuat GTK, Qt, X11/XWayland, atau libappindicator.
+- [x] Graph Slint Wayland dengan `renderer-wgpu` tidak memuat GTK, Qt, X11/XWayland, atau libappindicator.
+
 - [x] `cargo check --locked --features drm` dan `cargo test --locked --features drm` pada compositor lulus (25/25, diverifikasi ulang 2026-12-16). Kode `zwp_primary_selection_v1` terdaftar dan terkompilasi; tes input menguji parsing konfigurasi, bukan perilaku semua perangkat atau sesi client Wayland live. Siklus indeks MRU Alt+Tab dan encoding state foreign-toplevel juga diuji unit-level; integrasi keyboard/protokol live masih tertunda.
 - [x] Tes screencopy compositor lulus (25/25 suite DRM, diverifikasi ulang 2026-12-16), mencakup clipping/scaling, konversi ARGB/XRGB, dan penolakan stride tidak valid. Tes ini unit-level; tes client screencopy live di DRM masih tertunda.
 - [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus (110/110, diverifikasi ulang 2026-12-16), mencakup launcher Wayland-only beserta parsing field code `.desktop`, fondasi parser metrik Task Manager, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.

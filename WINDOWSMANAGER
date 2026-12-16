@@ -46,11 +46,11 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Phase 2 — App launcher native Slint
 
-- [x] Implementasikan launcher native Slint di `src/launcher.rs` dan hubungkan ke UI.
-- [x] Baca entri `.desktop` dari `/usr/share/applications` dan `~/.local/share/applications` dengan parser native tanpa GTK; entri user memiliki precedence.
+- [ ] Implementasikan launcher native Slint di `src/launcher.rs` dan hubungkan ke UI.
+- [ ] Baca entri `.desktop` dari `/usr/share/applications` dan `~/.local/share/applications` dengan parser native tanpa GTK; entri user memiliki precedence.
 - [ ] Resolve ikon SVG/PNG memakai `freedesktop-icons` tanpa dependency GTK.
-- [x] Saring entri `NoDisplay=true` dan `Hidden=true`; terima hanya `Type=Application`.
-- [x] Jalankan aplikasi sebagai proses terpisah memakai argv langsung, paksa `GDK_BACKEND=wayland`, hapus `DISPLAY`, dan paksa Chrome memakai Ozone Wayland; nested shell meneruskan `WAYLAND_DISPLAY` aktif.
+- [ ] Saring entri `NoDisplay=true` dan `Hidden=true`; terima hanya `Type=Application`.
+- [ ] Jalankan aplikasi sebagai proses terpisah memakai argv langsung, paksa `GDK_BACKEND=wayland`, hapus `DISPLAY`, dan paksa Chrome memakai Ozone Wayland; nested shell meneruskan `WAYLAND_DISPLAY` aktif.
 - [ ] Uji launcher pada sesi Wayland/DRM dengan aplikasi yang didukung.
 
 ## Phase 3 — File manager native Slint
@@ -121,6 +121,37 @@ di Phase 4 tetap belum selesai.
 - [x] Watcher `notify` non-recursive menerima filesystem event dan menandai listing untuk refresh; auto-refresh UI/perpindahan direktori di sesi Wayland masih tertunda.
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`; overlay Slint menampilkan jendela yang dipilih. `cargo check --locked --features drm` lulus dan tes DRM lulus 25/25, termasuk uji unit siklus indeks maju/mundur dan encoding state foreign-toplevel. Uji input keyboard serta sesi Wayland/DRM live masih tertunda.
 - [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.
+
+### Window manager — 17 kontrak unit yang diverifikasi
+
+Butir berikut menyelesaikan subbagian yang dapat diuji otomatis dari item
+manajemen jendela yang masih terbuka. Ini bukan pengganti uji protokol/client
+Wayland live atau verifikasi hardware.
+
+- [x] Backend runtime compositor memilih DRM saja; tes `drm_is_the_only_default_runtime_backend`.
+- [x] Tes DRM terbatas hanya menerima TTY1/TTY3 aktif; tes `bounded_drm_tests_only_allow_active_tty1_or_tty3`.
+- [x] Sesi DRM persisten menolak pemimpin sesi yang bukan TTY/Wayland langsung; tes `persistent_drm_only_accepts_direct_tty_or_wayland_session_leaders`.
+- [x] Area kerja aplikasi dimulai di bawah panel atas; tes `application_work_area_fills_the_output_below_the_top_panel`.
+- [x] Asal output dan tinggi area kerja dipertahankan; tes `application_work_area_preserves_output_origin_and_nonzero_height`.
+- [x] Ukuran awal menghormati batas maksimum client; tes `initial_window_size_respects_client_max_hints`.
+- [x] Jendela yang lebih besar dari area kerja diposisikan pada asal area kerja; tes `oversized_windows_are_pinned_to_the_work_area_origin`.
+- [x] Jendela kecil dipusatkan di area kerja; tes `undersized_windows_are_centered_inside_the_work_area`.
+- [x] Resize menghormati batas minimum/maksimum client per sumbu; tes `resizing_respects_client_min_and_max_hints_per_axis`.
+- [x] Resize dari sudut kiri atas menjaga sudut berlawanan; tes `resizing_top_left_keeps_the_opposite_corner_fixed`.
+- [x] Resize yang melewati batas minimum menjaga tepi tetap; tes `resizing_clamps_to_the_minimum_without_moving_the_fixed_edge`.
+- [x] Posisi pointer dibatasi pada geometri output; tes `clamping_pointer_location_stays_within_output_geometry`.
+- [x] Cursor dirender di depan elemen ruang compositor; tes `compose_render_elements_places_cursor_in_front_of_space_elements`.
+- [x] Region input header mengikuti status menu; tes `header_input_region_tracks_menu_visibility`.
+- [x] State foreign-toplevel mengodekan setiap state aktif; tes `foreign_toplevel_states_encode_each_enabled_state`.
+- [x] Siklus MRU Alt+Tab mendukung arah maju dan mundur; tes `mru_switcher_cycles_forward_and_backward`.
+- [x] Klien Wayland nested memakai display privat dan tidak menerima display host; tes `nested_wayland_clients_use_private_wayland_and_drop_host_display`.
+
+### Launcher — implementasi dan parser terverifikasi
+
+- [x] Implementasi launcher native Slint tersedia di `src/launcher.rs` dan terhubung ke UI.
+- [x] Parser desktop entry membaca lokasi user/system tanpa GTK; entry user menang atas ID yang sama.
+- [x] Entry `NoDisplay=true`/`Hidden=true` disaring dan hanya `Type=Application` diterima.
+- [x] Perintah launcher mempertahankan argv, menghapus `DISPLAY`, menggunakan backend Wayland, dan mengganti opsi Chrome X11 dengan Ozone Wayland; tes command/env unit-level.
 
 ### Launcher — 30 verifikasi
 
