@@ -44,8 +44,10 @@ archive="$work_dir/flowork-runtime.tar.zst"
 checksum_file="$work_dir/flowork-runtime.tar.zst.sha256"
 
 printf 'Downloading runtime bundle from release %s...\n' "$release_tag"
-curl --fail --location --silent --show-error "$asset_url" -o "$archive"
-curl --fail --location --silent --show-error "$checksum_url" -o "$checksum_file"
+curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+    "$asset_url" -o "$archive"
+curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+    "$checksum_url" -o "$checksum_file"
 (cd "$work_dir" && sha256sum --check --status "$(basename "$checksum_file")") || {
     printf 'Error: runtime asset SHA-256 verification failed.\n' >&2
     exit 1
