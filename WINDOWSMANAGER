@@ -88,7 +88,7 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Selesai — stabil dan sudah dieksekusi
 
-### File manager — 10 butir diverifikasi
+### File manager — 12 butir diverifikasi
 
 - [x] Listing file manager menyediakan nama, ukuran, waktu modifikasi, klasifikasi dan MIME (via `mime_guess`); tes memeriksa metadata direktori/file dan hasil MIME.
 - [x] Breadcrumb menghasilkan label/path navigasi dan memadatkan path panjang tanpa merusak target direktori; tes memeriksa keduanya.
