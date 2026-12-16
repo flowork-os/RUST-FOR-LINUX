@@ -1035,6 +1035,11 @@ fn workflow_input_spec(workflow_id: i32) -> Option<WorkflowInputSpec> {
             filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
             extensions: AUDIO_EXTENSIONS,
         }),
+        8 => Some(WorkflowInputSpec {
+            title: "Choose audio for Track Split",
+            filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
+            extensions: AUDIO_EXTENSIONS,
+        }),
         5 => Some(WorkflowInputSpec {
             title: "Choose image for Background Remove",
             filter: "Image files: .png, .jpg, .jpeg, .webp, .bmp, .tif, .tiff",
@@ -1100,7 +1105,7 @@ fn build_spatial_workflow_command(
     };
 
     match workflow_id {
-        1 | 3 => {
+        1 | 3 | 8 => {
             let input = input.ok_or_else(|| "Choose an audio file first.".to_string())?;
             command.arg(input);
         }
@@ -1115,7 +1120,7 @@ fn build_spatial_workflow_command(
             let input = input.ok_or_else(|| "Choose an image file first.".to_string())?;
             command.arg("remove-bg").arg(input);
         }
-        6 | 7 | 8 => {}
+        6 | 7 => {}
         _ => return Err(format!("Unknown desktop workflow menu: {workflow_id}.")),
     }
 
@@ -1189,21 +1194,91 @@ fn to_slint_running_apps(windows: &[RunningWindow]) -> ModelRc<RunningAppEntry> 
     ModelRc::new(VecModel::from(entries))
 }
 
-fn sync_running_apps(ui: &MainWindow, header: &HeaderWindow) {
-    match list_running_windows() {
-        Ok(windows) => {
-            let running_apps = to_slint_running_apps(&windows);
-            let selected_title = windows
-                .iter()
-                .find(|window| window.switcher_selected)
-                .map(|window| display_title(&window.title))
-                .unwrap_or_default();
-            ui.set_switcher_open(windows.iter().any(|window| window.switcher_active));
-            ui.set_switcher_selected_title(SharedString::from(selected_title));
-            ui.set_running_apps(running_apps.clone());
-            header.set_running_apps(running_apps);
+fn refresh_running_apps_async(
+    ui_weak: slint::Weak<MainWindow>,
+    header_weak: slint::Weak<HeaderWindow>,
+    refreshing: Arc<AtomicBool>,
+) {
+    if refreshing
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+
+    let refreshing_on_spawn_error = Arc::clone(&refreshing);
+    let spawn_result = thread::Builder::new()
+        .name("flowork-window-tracker".to_string())
+        .spawn(move || {
+            let result = list_running_windows();
+            let refreshing_on_ui_thread = Arc::clone(&refreshing);
+            if let Err(error) = slint::invoke_from_event_loop(move || {
+                refreshing_on_ui_thread.store(false, Ordering::Release);
+                match result {
+                    Ok(windows) => {
+                        let running_apps = to_slint_running_apps(&windows);
+                        let selected_title = windows
+                            .iter()
+                            .find(|window| window.switcher_selected)
+                            .map(|window| display_title(&window.title))
+                            .unwrap_or_default();
+                        if let Some(ui) = ui_weak.upgrade() {
+                            ui.set_switcher_open(
+                                windows.iter().any(|window| window.switcher_active),
+                            );
+                            ui.set_switcher_selected_title(SharedString::from(selected_title));
+                            ui.set_running_apps(running_apps.clone());
+                        }
+                        if let Some(header) = header_weak.upgrade() {
+                            header.set_running_apps(running_apps);
+                        }
+                    }
+                    Err(error) => eprintln!("[Flowork window tracker] {error}"),
+                }
+            }) {
+                eprintln!("[Flowork window tracker] Could not update the window list: {error}");
+                refreshing.store(false, Ordering::Release);
+            }
+        });
+    if let Err(error) = spawn_result {
+        eprintln!("[Flowork window tracker] Could not start window-list refresh: {error}");
+        refreshing_on_spawn_error.store(false, Ordering::Release);
+    }
+}
+
+fn run_window_action_async<F>(
+    ui_weak: slint::Weak<MainWindow>,
+    action_name: &'static str,
+    action: F,
+) where
+    F: FnOnce() -> Result<(), String> + Send + 'static,
+{
+    let ui_weak_on_spawn_error = ui_weak.clone();
+    let spawn_result = thread::Builder::new()
+        .name(format!("flowork-window-{action_name}"))
+        .spawn(move || {
+            if let Err(error) = action() {
+                eprintln!("[Flowork window tracker] {action_name}: {error}");
+                let message = format!("{action_name}: {error}");
+                if let Err(event_error) = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        ui.set_launcher_status_is_error(true);
+                        ui.set_launcher_status_message(SharedString::from(message));
+                    }
+                }) {
+                    eprintln!(
+                        "[Flowork window tracker] Could not report {action_name} failure: {event_error}"
+                    );
+                }
+            }
+        });
+    if let Err(error) = spawn_result {
+        let message = format!("Could not start {action_name}: {error}");
+        eprintln!("[Flowork window tracker] {message}");
+        if let Some(ui) = ui_weak_on_spawn_error.upgrade() {
+            ui.set_launcher_status_is_error(true);
+            ui.set_launcher_status_message(SharedString::from(message));
         }
-        Err(error) => eprintln!("[Flowork window tracker] {}", error),
     }
 }
 
@@ -1562,10 +1637,8 @@ fn sync_header_status(ui: &MainWindow, header: &HeaderWindow) {
     header.set_volume_control_error(status.volume_control_error);
 }
 
-fn update_header_menu_region(open: bool) {
-    if let Err(error) = set_header_menu_open(open) {
-        eprintln!("[Flowork header] Could not update compositor menu input region: {error}");
-    }
+fn update_header_menu_region(ui_weak: slint::Weak<MainWindow>, open: bool) {
+    run_window_action_async(ui_weak, "header-menu", move || set_header_menu_open(open));
 }
 
 fn refresh_system_status_async(
@@ -2498,7 +2571,12 @@ fn main() -> Result<(), slint::PlatformError> {
     }));
     let (workflow_error_sender, workflow_error_receiver) = mpsc::channel();
 
-    sync_running_apps(&ui, &header);
+    let running_apps_refreshing = Arc::new(AtomicBool::new(false));
+    refresh_running_apps_async(
+        ui.as_weak(),
+        header.as_weak(),
+        Arc::clone(&running_apps_refreshing),
+    );
     sync_launcher_ui(&ui, &mut launcher_state.borrow_mut());
     reload_directory(&ui, &mut fm_state.borrow_mut(), initial_dir);
     sync_agent_ui(&ui, &agent_state.borrow(), &fm_state.borrow());
@@ -2760,7 +2838,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     110
                 };
                 window.set_size(slint::PhysicalSize::new(window.size().width, height));
-                update_header_menu_region(overlay_open);
+                update_header_menu_region(ui_weak.clone(), overlay_open);
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_power_menu_open(power_open);
                 }
@@ -3108,10 +3186,13 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui_weak = ui.as_weak();
         let header_weak = header.as_weak();
+        let refreshing = Arc::clone(&running_apps_refreshing);
         running_apps_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
-            if let (Some(ui), Some(header)) = (ui_weak.upgrade(), header_weak.upgrade()) {
-                sync_running_apps(&ui, &header);
-            }
+            refresh_running_apps_async(
+                ui_weak.clone(),
+                header_weak.clone(),
+                Arc::clone(&refreshing),
+            );
         });
     }
 
@@ -3197,120 +3278,100 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui_weak = ui.as_weak();
         ui.on_focus_running_app(move |window_id| {
-            if let Err(error) = focus_running_window(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "focus", move || {
+                focus_running_window(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         ui.on_minimize_running_app(move |window_id| {
-            if let Err(error) = minimize_running_window(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "minimize", move || {
+                minimize_running_window(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         ui.on_toggle_maximize_running_app(move |window_id| {
-            if let Err(error) = toggle_running_window_maximize(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "maximize", move || {
+                toggle_running_window_maximize(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         ui.on_toggle_fullscreen_running_app(move |window_id| {
-            if let Err(error) = toggle_running_window_fullscreen(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "fullscreen", move || {
+                toggle_running_window_fullscreen(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         header.on_focus_app(move |window_id| {
-            if let Err(error) = focus_running_window(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "focus", move || {
+                focus_running_window(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         header.on_minimize_app(move |window_id| {
-            if let Err(error) = minimize_running_window(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "minimize", move || {
+                minimize_running_window(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         header.on_toggle_maximize_app(move |window_id| {
-            if let Err(error) = toggle_running_window_maximize(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "maximize", move || {
+                toggle_running_window_maximize(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         header.on_toggle_fullscreen_app(move |window_id| {
-            if let Err(error) = toggle_running_window_fullscreen(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "fullscreen", move || {
+                toggle_running_window_fullscreen(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         ui.on_close_running_app(move |window_id| {
-            if let Err(error) = close_running_window(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "close", move || {
+                close_running_window(&window_id)
+            });
         });
     }
 
     {
         let ui_weak = ui.as_weak();
         header.on_close_app(move |window_id| {
-            if let Err(error) = close_running_window(window_id.as_str()) {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_launcher_status_is_error(true);
-                    ui.set_launcher_status_message(SharedString::from(error));
-                }
-            }
+            let window_id = window_id.to_string();
+            run_window_action_async(ui_weak.clone(), "close", move || {
+                close_running_window(&window_id)
+            });
         });
     }
 
@@ -4374,7 +4435,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    update_header_menu_region(false);
+    update_header_menu_region(ui.as_weak(), false);
     header.show()?;
     let _system_service_bridge = system_service_bridge;
     let _service_status_timer = service_status_timer;
@@ -4565,11 +4626,15 @@ mod tests {
                 vec!["remove-bg".into(), input.display().to_string()],
             ),
             (6, "/opt/floworkos/bin/flowork-suno-cover", vec![]),
-            (8, "/opt/floworkos/bin/flowork-track-split", vec![]),
+            (
+                8,
+                "/opt/floworkos/bin/flowork-track-split",
+                vec![input.display().to_string()],
+            ),
         ];
 
         for (workflow_id, expected_program, expected_args) in cases {
-            let input_for_workflow = matches!(workflow_id, 1 | 2 | 3 | 5).then_some(input);
+            let input_for_workflow = matches!(workflow_id, 1 | 2 | 3 | 5 | 8).then_some(input);
             let command = build_spatial_workflow_command(workflow_id, input_for_workflow)
                 .expect("legacy workflow command should be configured");
             assert_eq!(command.get_program().to_string_lossy(), expected_program);
@@ -4605,7 +4670,7 @@ mod tests {
 
     #[test]
     fn media_workflows_require_input_and_unknown_menu_ids_are_rejected() {
-        for workflow_id in [1, 2, 3, 5] {
+        for workflow_id in [1, 2, 3, 5, 8] {
             assert!(
                 build_spatial_workflow_command(workflow_id, None).is_err(),
                 "workflow {workflow_id} must require an input file"
@@ -4620,10 +4685,12 @@ mod tests {
         let audio = workflow_input_spec(1).expect("Vocal Master needs an audio picker");
         let stem_split = workflow_input_spec(2).expect("Stem Split needs an audio picker");
         let suno = workflow_input_spec(3).expect("Suno 59s needs an audio picker");
+        let track_split = workflow_input_spec(8).expect("Track Split needs an audio picker");
         let image = workflow_input_spec(5).expect("Background Remove needs an image picker");
 
         assert_eq!(audio.extensions, stem_split.extensions);
         assert_eq!(audio.extensions, suno.extensions);
+        assert_eq!(audio.extensions, track_split.extensions);
         assert!(path_has_allowed_extension(
             Path::new("track.MP3"),
             audio.extensions
@@ -4641,6 +4708,8 @@ mod tests {
             image.extensions
         ));
         assert!(workflow_input_spec(4).is_none());
+        assert!(workflow_input_spec(6).is_none());
+        assert!(workflow_input_spec(7).is_none());
         assert!(workflow_input_spec(99).is_none());
 
         let missing = Path::new("/no/such/file.wav");

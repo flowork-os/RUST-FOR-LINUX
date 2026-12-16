@@ -92,6 +92,8 @@ aktif di atas.
 - [x] Metadata title, app_id, active, minimized, maximized, dan fullscreen dipublikasikan sebagai state foreign-toplevel.
 - [x] Aksi focus, minimize, restore, maximize, fullscreen, dan close diteruskan ke compositor dari foreign-toplevel.
 - [x] Window switcher memakai riwayat MRU; tes siklus maju/mundur lulus dan overlay Slint terhubung melalui IPC.
+- [x] Polling daftar window, aksi window, dan pembaruan input-region header berjalan di worker; tes shell lulus, uji interaksi DRM live masih menunggu.
+- [x] Track Split memakai file picker Slint dan meneruskan file audio sebagai argumen, bukan membuka Zenity; tes mapping dan filter file lulus.
 - [x] `cargo check`/kompilasi dan tes terarah compositor DRM serta shell dijalankan untuk perubahan yang diverifikasi.
 - [x] Launcher native tersedia di `src/launcher.rs` dan terhubung ke UI Slint.
 - [x] Parser `.desktop` membaca lokasi user dan system; entry user menang atas ID yang sama.

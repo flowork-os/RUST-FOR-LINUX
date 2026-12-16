@@ -61,9 +61,12 @@ menyimpan tangkapan seluruh output di `~/Pictures/Screenshots`, dengan status
 berhasil/gagal langsung di header; capture berjalan asynchronous agar UI tidak
 terkunci saat menunggu compositor. Pemilihan area dan clipboard belum dipindahkan
 ke UI Slint, sehingga utility screenshot eksternal tidak lagi dipanggil dari shell.
-Window tracker dan status input menu header juga memakai IPC privat Smithay saja;
-operasi window melaporkan error bila socket compositor tidak tersedia, tanpa
-fallback `wmctrl`/`xprop`.
+Window tracker dan status input menu header memakai IPC privat Smithay saja.
+Polling daftar window, aksi focus/minimize/maximize/fullscreen/close, dan
+pembaruan region menu dijalankan di worker agar penantian socket tidak
+memblokir event loop Slint bersama; kegagalan tetap ditampilkan/dilog, tanpa
+fallback `wmctrl`/`xprop`. Validasi unit/build belum menggantikan uji interaksi
+live pada compositor DRM.
 Shortcut desktop XFCE `Web Browser` diarahkan ke aplikasi default HTTP/HTTPS
 secara langsung, bukan menjalankan `exo-open`; browser Chromium di sesi nested
 mendapat profil privat dan dipaksa memakai Wayland agar tidak meneruskan
@@ -103,8 +106,10 @@ UI/menu custom.
 Tema spatial Slint memakai layer gambar terpisah di `assets/spatial-theme/`.
 `ui/components/spatial-scene.slint` dan `ui/components/menu-tree.slint`
 menambahkan cahaya hover serta animasi buka/tutup menu; delapan item workflow
-memakai hitbox klik yang disejajarkan dengan tombolnya dan memanggil handler
-workflow. Saat menu ditutup, hanya tombol hub yang tetap terlihat. SearchBar tema
+menggunakan hitbox klik yang disejajarkan dengan tombolnya dan memanggil handler
+workflow. Track Split meminta file audio melalui picker Slint dan meneruskan
+path sebagai argumen, bukan membuka picker Zenity. Saat menu ditutup, hanya
+tombol hub yang tetap terlihat. SearchBar tema
 menerima input dan menampilkan hasil dari launcher aplikasi yang sudah ada. Chat memakai CLI
 Mr. Flow yang terpasang, sedangkan File Manager tetap tersedia di source. Tema
 ini tidak memerlukan webview.
