@@ -59,6 +59,7 @@ export component HeaderWindow inherits Window {
     callback toggle-mute();
     callback power-action(string);
     callback take-screenshot();
+    callback open-themes-folder();
     callback focus-app(string);
     callback minimize-app(string);
     callback toggle-maximize-app(string);
@@ -100,6 +101,7 @@ export component HeaderWindow inherits Window {
         toggle-mute => { root.toggle-mute(); }
         power-action(action) => { root.power-action(action); }
         take-screenshot => { root.take-screenshot(); }
+        open-themes-folder => { root.open-themes-folder(); }
         focus-app(window-id) => { root.focus-app(window-id); }
         minimize-app(window-id) => { root.minimize-app(window-id); }
         toggle-maximize-app(window-id) => { root.toggle-maximize-app(window-id); }

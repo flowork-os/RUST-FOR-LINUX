@@ -100,16 +100,24 @@ workflow actions: Vocal, Stem Split, Suno 5s, Title Gen, BG Remove, YT Cover,
 The ISO Smithay desktop defaults to **TTY3 only**; it has no Smithay TTY1 boot
 entry. The builder still snapshots the host root filesystem, however, so the
 seven-launcher allowlist does not remove unrelated installed packages or
-binaries. Host `/var/log` contents are excluded. The previous 13 GB image
-contained Cargo debug build caches (over 29 GB before compression); the builder
-now excludes those caches while retaining the compositor and Slint release
-binaries. Rebuild and measure before treating the new size as final. Host
-workspace contents, Chrome profiles, and common credential directories are
-excluded.
+binaries. It removes Cargo target/build products while retaining the running
+compositor and Slint executables; it also excludes development toolchains,
+documentation, stale kernel/module copies, Wine (available through on-demand
+hydration), WhiteSur assets, and selected non-goal applications and runtimes.
+The desktop's voice/vision environments and models remain included for the
+eight workflow actions. The 2026-12-17 BIOS/UEFI image measured
+3,509,452,800 bytes (3.27 GiB), so the 3 GB target is **not met**. The builder
+still snapshots a host root filesystem rather than installing a curated
+package manifest; reaching 3 GB safely requires a dedicated minimal rootfs.
+Host workspace contents, Chrome profiles, and common credential directories
+are excluded.
 The desktop theme comes from the Slint Flowork-Spatial palette and artwork
 compiled with the TTY3 shell. Legacy GTK/XFCE/Plank/Nemo theme settings and
 host `.themes` directories are no longer synchronized; legacy Flowork GTK
 themes and WhiteSur theme assets are excluded from the image.
+The header's **Themes** button opens the user's `~/Themes` folder in the native
+Slint file browser, creating it on first use as a place for future theme
+installer files.
 Pre-build cache cleanup is opt-in via `FLOWORK_ISO_RUN_PREBUILD_CLEAN=1`.
 A builder package also carries the documentation files as fallback inputs when
 the original workspace path is unavailable.

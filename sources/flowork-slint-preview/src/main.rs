@@ -3037,6 +3037,42 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let ui_weak = ui.as_weak();
+        let fm = Rc::clone(&fm_state);
+        let ag = Rc::clone(&agent_state);
+        header.on_open_themes_folder(move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let themes_dir = home_directory().join("Themes");
+            if let Err(error) = fs::create_dir_all(&themes_dir) {
+                let message = format!(
+                    "Cannot open the Themes folder '{}': {error}",
+                    themes_dir.display()
+                );
+                eprintln!("[Flowork themes] {message}");
+                ui.set_file_browser_open(true);
+                ui.set_file_error_message(SharedString::from(message));
+                return;
+            }
+
+            {
+                let mut agent = ag.borrow_mut();
+                agent.close_chat();
+                sync_agent_ui(&ui, &agent, &fm.borrow());
+            }
+            ui.set_power_menu_open(false);
+            ui.set_status_popover_open(false);
+            ui.set_agent_attachment_picker_open(false);
+            ui.set_file_browser_open(true);
+            ui.set_file_info_message(SharedString::from(
+                "Theme folder opened. Theme installer support can be added here later.",
+            ));
+            reload_directory(&ui, &mut fm.borrow_mut(), themes_dir);
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
         let header_weak = header.as_weak();
         header.on_overlay_state_changed(move || {
             let header_weak = header_weak.clone();

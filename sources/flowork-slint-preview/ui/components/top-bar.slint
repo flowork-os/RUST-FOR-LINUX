@@ -1,4 +1,5 @@
 import { FloworkTheme } from "../../../flowork-theme/slint/theme.slint";
+import { FolderIcon } from "../icons.slint";
 import { RunningAppEntry } from "../top_panel.slint";
 import { ScrollView, Slider } from "std-widgets.slint";
 
@@ -86,6 +87,7 @@ export component TopBar inherits Rectangle {
     callback set-volume(float);
     callback toggle-mute();
     callback take-screenshot();
+    callback open-themes-folder();
     callback power-action(string);
     callback focus-app(string);
     callback minimize-app(string);
@@ -124,14 +126,14 @@ export component TopBar inherits Rectangle {
     }
 
     ScrollView {
-        x: 128px * root.s;
+        x: 224px * root.s;
         y: 12px * root.s;
-        width: max(0px, root.width - 330px * root.s);
+        width: max(0px, root.width - 426px * root.s);
         height: 38px * root.s;
         horizontal-scrollbar-policy: ScrollBarPolicy.as-needed;
         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
         mouse-drag-pan-enabled: true;
-        content-width: max(root.width - 330px * root.s, running-apps-row.preferred-width);
+        content-width: max(root.width - 426px * root.s, running-apps-row.preferred-width);
         content-height: 38px * root.s;
 
         HorizontalLayout {
@@ -361,6 +363,55 @@ export component TopBar inherits Rectangle {
             triggered => {
                 root.power-menu-open = false;
                 root.power-action("shutdown");
+            }
+        }
+    }
+
+    themes-focus := FocusScope {
+        x: 120px * root.s;
+        y: 12px * root.s;
+        width: 92px * root.s;
+        height: 36px * root.s;
+
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.open-themes-folder();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: 8px * root.s;
+            background: themes-touch.pressed ? #00ff6655
+                : themes-touch.has-hover ? #00f2fe24 : #161b22dd;
+            border-width: themes-focus.has-focus ? 1.5px : 1px;
+            border-color: themes-focus.has-focus ? FloworkTheme.accent-primary
+                : themes-touch.has-hover ? #00f2feaa : #6eb8dc55;
+
+            FolderIcon {
+                x: 8px * root.s;
+                y: (parent.height - self.height) / 2;
+                icon-color: themes-touch.has-hover ? FloworkTheme.accent-primary-bright : FloworkTheme.accent-primary;
+            }
+
+            Text {
+                x: 31px * root.s;
+                width: parent.width - 36px * root.s;
+                height: parent.height;
+                text: "Themes";
+                color: FloworkTheme.text-primary;
+                font-family: FloworkTheme.font-ui;
+                font-size: 11px * root.s;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            themes-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open-themes-folder(); }
             }
         }
     }

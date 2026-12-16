@@ -25,12 +25,12 @@ Build desktop target hanya menyertakan jalur native Wayland.
 | Area | Status yang dapat dinyatakan |
 |---|---|
 | Compositor | Source Rust/Smithay tersedia. Cargo hanya mengekspos backend DRM; fitur Winit/XWayland tidak tersedia untuk build standar. Screencopy memiliki unit test, tetapi klien screencopy live belum diuji. |
-| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Suite shell terakhir lulus 191/191 pada 2026-12-16 untuk renderer default dan `renderer-wgpu`; polling daftar window dan aksi window/header IPC berjalan di worker agar tidak menahan event loop Slint, tetapi interaksi live belum divalidasi. Preview raster file manager membuat thumbnail pada worker dan memakai cache privat, dengan tes ukuran output, reuse, serta penolakan input invalid/oversized. Task Manager memiliki panel Slint, sampling periodik via worker, serta kontrol TERM/KILL yang diuji pada jalur backend, tetapi aksi proses live dan tampilan Wayland/DRM belum divalidasi. Status popover memuat slider brightness native; pembacaan sysfs dan konversi diuji dengan fixture, sedangkan host verifikasi tidak memiliki backlight sehingga aksi logind belum diuji live. Build `renderer-wgpu` lolos `cargo check`; feature tree shell tidak menunjukkan X11/XWayland, GTK, Qt, atau libappindicator. Aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
+| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Suite shell terakhir lulus 192/192 pada 2026-12-17 untuk renderer default; polling daftar window dan aksi window/header IPC berjalan di worker agar tidak menahan event loop Slint, tetapi interaksi live belum divalidasi. Tombol Themes pada header membuka folder `~/Themes` di file browser native Slint. Preview raster file manager membuat thumbnail pada worker dan memakai cache privat, dengan tes ukuran output, reuse, serta penolakan input invalid/oversized. Task Manager memiliki panel Slint, sampling periodik via worker, serta kontrol TERM/KILL yang diuji pada jalur backend, tetapi aksi proses live dan tampilan Wayland/DRM belum divalidasi. Status popover memuat slider brightness native; pembacaan sysfs dan konversi diuji dengan fixture, sedangkan host verifikasi tidak memiliki backlight sehingga aksi logind belum diuji live. Build `renderer-wgpu` lolos `cargo check`; feature tree shell tidak menunjukkan X11/XWayland, GTK, Qt, atau libappindicator. Aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
 | wgpu | Feature Slint `renderer-wgpu` bersifat opt-in. Build dan smoke test singkat pernah lolos. Tes TTY1 300 detik menggunakan shell dari build wgpu, tetapi visual, input, presentasi, dan multi-window belum tervalidasi. |
 | Kernel | Source Linux/Rust-for-Linux menjadi dasar pekerjaan kernel. ISO builder yang sekarang digunakan masih mengambil kernel/initrd dari host; kernel mandiri hasil integrasi Rust belum dibuktikan sebagai kernel boot ISO. |
 | MrFlow | Runtime prebuilt tersedia. Source engine Rust canonical tidak tersedia di workspace ini, jadi jangan menyebut engine tersebut dibangun dari source di sini. |
 | Runtime 12 pilar | Struktur dan aset runtime tersedia dalam berbagai tingkat kelengkapan. Keberadaan direktori tidak menjamin semua fitur atau kontennya sudah lengkap. |
-| ISO | Builder dapat menyertakan dokumentasi workspace ke SquashFS. Build ISO terakhir belum selesai karena preflight menemukan shortcut file manager yang menunjuk executable yang tidak tersedia. |
+| ISO | Build hybrid BIOS/UEFI pada 2026-12-17 lulus preflight dan verifikasi payload compositor, Slint, aplikasi inti, kernel terpilih, dan dokumentasi. Ukuran 3,509,452,800 byte (3.27 GiB), masih di atas target 3 GB. Builder masih memakai snapshot rootfs host; boot live dari ISO ini belum diuji. |
 
 ### Verifikasi workspace — 2026-12-16
 
@@ -325,6 +325,15 @@ berhasil dibangun.
 Tema sesi TTY3 adalah palette dan artwork native Slint Flowork-Spatial. Builder
 tidak menyinkronkan konfigurasi GTK/XFCE/Plank/Nemo atau `.themes` milik host;
 tema GTK Flowork lama dan aset WhiteSur dikecualikan dari filesystem ISO.
+Untuk mengurangi ukuran, SquashFS mengecualikan artefak Cargo `target`/`build`
+yang tidak dibutuhkan saat runtime, salinan binary Slint lama, Telegram,
+backup host, indeks APT, dan payload engine Craft Anything yang bukan aplikasi
+target. Binary compositor dan shell Slint yang dijalankan tetap diverifikasi
+di dalam image. Builder masih memakai snapshot root filesystem host, sehingga
+perubahan ini sendiri belum menjamin batas 3 GB; setiap hasil tetap harus
+diukur. Tombol **Themes** pada header membuka `~/Themes` di file browser Slint
+dan membuat folder tersebut saat pertama kali dipakai untuk menaruh installer
+tema nantinya.
 
 `/home/mrflow/Downloads/burn-and-release-flowork-iso.sh` adalah wrapper rilis
 yang dapat menulis ke perangkat disk. Jangan gunakan wrapper tersebut untuk
