@@ -171,7 +171,7 @@ validasi terhadap proses/hardware live tetap belum selesai.
 ### Task manager — UI Slint dan integrasi worker (20 verifikasi)
 
 Panel native dan integrasinya berada di `sources/flowork-slint-preview/ui/task_manager.slint`,
-`ui/app.slint`, dan `src/main.rs`. Suite shell lengkap lulus 178/178 pada
+`ui/app.slint`, dan `src/main.rs`. Suite shell lengkap lulus 188/188 pada
 renderer default dan `renderer-wgpu` (2026-12-16); enam tes khusus memeriksa
 pemformatan, model row Slint, sort
 mapping, sampling `/proc` host, worker asynchronous, dan disconnect.

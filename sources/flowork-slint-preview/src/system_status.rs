@@ -4,6 +4,8 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use crate::services::brightness::read_brightness;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeStatus {
     pub percent: i32,
@@ -28,6 +30,12 @@ pub struct HostStatusSnapshot {
     pub battery_percent: i32,
     pub battery_label: String,
     pub battery_is_placeholder: bool,
+    pub brightness_percent: i32,
+    pub brightness_label: String,
+    pub brightness_available: bool,
+    pub brightness_device: String,
+    pub brightness_maximum: u32,
+    pub brightness_control_error: String,
 }
 
 /// Collects real system status where available via Linux sysfs and local clock,
@@ -49,6 +57,43 @@ pub fn read_system_status() -> HostStatusSnapshot {
             (0, "Battery unavailable".to_string(), true)
         }
     };
+    let (
+        brightness_percent,
+        brightness_label,
+        brightness_available,
+        brightness_device,
+        brightness_maximum,
+        brightness_control_error,
+    ) = match read_brightness() {
+        Ok(Some(status)) => (
+            status.percent,
+            format!("{}%", status.percent),
+            true,
+            status.device,
+            status.maximum,
+            String::new(),
+        ),
+        Ok(None) => (
+            0,
+            "Brightness unavailable".to_string(),
+            false,
+            String::new(),
+            0,
+            String::new(),
+        ),
+        Err(error) => {
+            let message = error.to_string();
+            eprintln!("[Flowork services] Could not read backlight status: {message}");
+            (
+                0,
+                "Brightness unavailable".to_string(),
+                false,
+                String::new(),
+                0,
+                message,
+            )
+        }
+    };
 
     HostStatusSnapshot {
         clock_text,
@@ -65,6 +110,12 @@ pub fn read_system_status() -> HostStatusSnapshot {
         battery_percent,
         battery_label,
         battery_is_placeholder,
+        brightness_percent,
+        brightness_label,
+        brightness_available,
+        brightness_device,
+        brightness_maximum,
+        brightness_control_error,
     }
 }
 

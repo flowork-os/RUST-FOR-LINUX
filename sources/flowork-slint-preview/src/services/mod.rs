@@ -1,10 +1,12 @@
+pub mod brightness;
+
 use std::{
     sync::mpsc::{self, Receiver, Sender},
     thread,
 };
 
 use tokio::sync::mpsc::{self as async_mpsc, UnboundedSender};
-use zbus::Connection;
+use zbus::{zvariant::OwnedObjectPath, Connection};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BusStatus {
@@ -26,6 +28,7 @@ impl BusStatus {
 enum ServiceCommand {
     RefreshBusStatus,
     RequestPowerAction(PowerAction),
+    SetBrightness { device: String, value: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +64,7 @@ impl PowerAction {
 pub enum ServiceEvent {
     BusStatus(BusStatus),
     PowerActionFinished(Result<(), String>),
+    BrightnessActionFinished(Result<(), String>),
 }
 
 #[derive(Clone)]
@@ -79,6 +83,20 @@ impl ServiceCommandSender {
         let action = PowerAction::parse(action)?;
         self.sender
             .send(ServiceCommand::RequestPowerAction(action))
+            .map_err(|error| format!("system service runtime is unavailable: {error}"))
+    }
+
+    pub fn set_brightness(&self, device: &str, percent: u32, maximum: u32) -> Result<(), String> {
+        let value = brightness::brightness_from_percent(percent, maximum)
+            .map_err(|error| error.to_string())?;
+        if device.is_empty() || device.contains('/') {
+            return Err("Invalid backlight device name.".to_string());
+        }
+        self.sender
+            .send(ServiceCommand::SetBrightness {
+                device: device.to_string(),
+                value,
+            })
             .map_err(|error| format!("system service runtime is unavailable: {error}"))
     }
 }
@@ -136,6 +154,15 @@ impl SystemServiceBridge {
                                     request_logind_power_action(system_connection.as_ref(), action)
                                         .await;
                                 publish_power_action_result(&worker_event_sender, result);
+                            }
+                            ServiceCommand::SetBrightness { device, value } => {
+                                let result = request_logind_set_brightness(
+                                    system_connection.as_ref(),
+                                    &device,
+                                    value,
+                                )
+                                .await;
+                                publish_brightness_result(&worker_event_sender, result);
                             }
                         }
                     }
@@ -196,6 +223,43 @@ async fn request_logind_power_action(
     result
 }
 
+async fn request_logind_set_brightness(
+    connection: Option<&Connection>,
+    device: &str,
+    value: u32,
+) -> Result<(), String> {
+    let connection = connection
+        .ok_or_else(|| "Cannot change brightness: system D-Bus is unavailable.".to_string())?;
+    let session_id = std::env::var("XDG_SESSION_ID")
+        .map_err(|_| "Cannot change brightness: XDG_SESSION_ID is not set.".to_string())?;
+    let reply = connection
+        .call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1",
+            Some("org.freedesktop.login1.Manager"),
+            "GetSession",
+            &(session_id.as_str(),),
+        )
+        .await
+        .map_err(|error| format!("logind GetSession failed: {error}"))?;
+    let session_path: OwnedObjectPath = reply
+        .body()
+        .deserialize()
+        .map_err(|error| format!("Could not parse logind session path: {error}"))?;
+
+    connection
+        .call_method(
+            Some("org.freedesktop.login1"),
+            session_path.as_str(),
+            Some("org.freedesktop.login1.Session"),
+            "SetBrightness",
+            &("backlight", device, value),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|error| format!("logind SetBrightness failed: {error}"))
+}
+
 async fn connect_system_bus() -> (Option<Connection>, Result<(), String>) {
     match Connection::system().await {
         Ok(connection) => (Some(connection), Ok(())),
@@ -238,6 +302,12 @@ fn publish_power_action_result(sender: &Sender<ServiceEvent>, result: Result<(),
     }
 }
 
+fn publish_brightness_result(sender: &Sender<ServiceEvent>, result: Result<(), String>) {
+    if let Err(error) = sender.send(ServiceEvent::BrightnessActionFinished(result)) {
+        eprintln!("[Flowork services] Could not publish brightness result: {error}");
+    }
+}
+
 fn publish_runtime_error(sender: &Sender<ServiceEvent>, error: String) {
     eprintln!("[Flowork services] Could not create Tokio runtime: {error}");
     publish_bus_status(
@@ -260,6 +330,43 @@ fn bus_result_label(result: &Result<(), String>) -> String {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn brightness_command_converts_percentage_before_queueing() {
+        let (sender, mut receiver) = async_mpsc::unbounded_channel();
+        let commands = ServiceCommandSender { sender };
+
+        commands
+            .set_brightness("panel_backlight", 50, 1001)
+            .expect("valid brightness request should queue");
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(ServiceCommand::SetBrightness { device, value })
+                if device == "panel_backlight" && value == 501
+        ));
+    }
+
+    #[test]
+    fn brightness_command_rejects_invalid_device_or_percentage() {
+        let (sender, mut receiver) = async_mpsc::unbounded_channel();
+        let commands = ServiceCommandSender { sender };
+
+        assert!(commands.set_brightness("../panel", 50, 100).is_err());
+        assert!(commands.set_brightness("panel", 101, 100).is_err());
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn brightness_action_reports_missing_system_bus() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("Tokio runtime should start");
+        let error = runtime
+            .block_on(request_logind_set_brightness(None, "panel_backlight", 50))
+            .expect_err("missing system bus must not report success");
+        assert!(error.contains("system D-Bus is unavailable"));
+    }
 
     #[test]
     fn bus_status_labels_report_each_bus_and_failure_reason() {

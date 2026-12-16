@@ -53,10 +53,15 @@
 
 ### Brightness — `src/services/brightness.rs`
 
-- [ ] Baca brightness saat ini dan maksimum dari `/sys/class/backlight/*`.
 - [ ] Ubah brightness melalui `org.freedesktop.login1.Session.SetBrightness` via zbus tanpa hak root.
 - [ ] Opsional: dukung DDC/CI (mis. `ddcutil`/`ddc-hi`) jika tidak ada backlight sysfs.
 - [ ] Uji pada perangkat display yang mendukungnya.
+
+Pembaca sysfs, konversi persen, slider Slint, dan pengiriman kontrol asynchronous
+ke worker logind kini tersedia. Pembacaan sysfs telah diuji dengan fixture
+(lihat bagian selesai); host verifikasi ini tidak memiliki perangkat
+`/sys/class/backlight`, sehingga aksi brightness dan authorization logind
+belum diuji live.
 
 ### Non-blocking controls
 
@@ -153,7 +158,7 @@ meliputi graph crate Rust aktif, bukan paket host/runtime atau dependency ISO.
 
 - [x] `cargo check --locked --features drm` dan `cargo test --locked --features drm` pada compositor lulus (25/25, diverifikasi ulang 2026-12-16). Kode `zwp_primary_selection_v1` terdaftar dan terkompilasi; tes input menguji parsing konfigurasi, bukan perilaku semua perangkat atau sesi client Wayland live. Siklus indeks MRU Alt+Tab dan encoding state foreign-toplevel juga diuji unit-level; integrasi keyboard/protokol live masih tertunda.
 - [x] Tes screencopy compositor lulus (25/25 suite DRM, diverifikasi ulang 2026-12-16), mencakup clipping/scaling, konversi ARGB/XRGB, dan penolakan stride tidak valid. Tes ini unit-level; tes client screencopy live di DRM masih tertunda.
-- [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus; kedua suite renderer default dan `renderer-wgpu` masing-masing lulus 178/178 (diverifikasi ulang 2026-12-16). Cakupan termasuk launcher Wayland-only, parsing field code `.desktop`, fondasi parser metrik Task Manager, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.
+- [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus; kedua suite renderer default dan `renderer-wgpu` masing-masing lulus 188/188 (diverifikasi ulang 2026-12-16). Cakupan termasuk launcher Wayland-only, parsing field code `.desktop`, fondasi parser metrik Task Manager, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.
 - [x] Parser status sistem mencakup baterai, konektivitas NetworkManager, Wi-Fi radio, output pactl, dan batas volume pada renderer default dan `renderer-wgpu`. Tes parser/argv ini tidak membuktikan integrasi D-Bus, PipeWire, daemon live, atau kontrol hardware.
 
 ### Network dan audio — 20 kontrak unit terverifikasi
@@ -184,6 +189,24 @@ kontrol pada worker UI tetap belum diverifikasi.
 - [x] Toggle mute menggunakan argv langsung ke default sink, tanpa shell.
 - [x] Toggle radio Wi-Fi on/off menggunakan argv langsung ke `nmcli`, tanpa shell.
 
+### Brightness — 10 kontrak unit dan jalur UI
+
+Implementasi berada di `src/services/brightness.rs`, bridge asynchronous
+`src/services/mod.rs`, serta slider native pada status popover. Host ini tidak
+memiliki backlight sysfs, sehingga operasi hardware/logind tidak diklaim telah
+diuji live.
+
+- [x] Baca brightness saat ini dan maksimum dari direktori sysfs yang diinjeksi.
+- [x] Persentase brightness dihitung dengan pembulatan terdekat.
+- [x] Perangkat backlight dipilih secara deterministik.
+- [x] Counter brightness saat ini dibatasi ke maksimum perangkat.
+- [x] Perangkat tanpa backlight ditangani sebagai unavailable tanpa panic.
+- [x] Maksimum brightness nol ditolak sebagai data invalid.
+- [x] Persentase di luar 0–100 dan maksimum nol ditolak.
+- [x] Persentase dikonversi ke counter brightness absolut dengan pembulatan.
+- [x] Permintaan UI dikonversi dan dikirim melalui channel worker asynchronous.
+- [x] System D-Bus yang tidak tersedia menghasilkan error eksplisit, bukan sukses palsu.
+
 ## Catatan status yang belum selesai
 
 Pemeriksaan status terakhir tercatat 2026-12-16. Keberadaan source code tidak
@@ -192,6 +215,6 @@ dianggap sebagai bukti integrasi live atau kesiapan rilis.
 - [ ] Rootless DRM/KMS, libinput, clipboard, primary selection, layer-shell, screencopy, dan bridge Tokio/zbus sudah memiliki sebagian implementasi; validasi live/perangkat dan gap yang tercantum di checklist tetap terbuka.
 - [ ] Shell dapat membaca/mengatur volume output dan mute melalui `pactl`, serta membaca/toggle radio Wi-Fi melalui `nmcli`; enumerasi/pergantian perangkat, scan/connect, dan update real-time belum lengkap.
 - [ ] Reboot, power-off, suspend, logout dikirim asynchronous ke logind dan baterai dibaca dari sysfs bila tersedia; authorization/aksi live, UPower monitoring, lid event, dan `PrepareForSleep` belum lengkap. Label baterai sysfs kini menyertakan agregasi multi-baterai dan estimasi waktu berbasis energi/daya bila atribut tersedia (lihat bagian selesai); ini bukan implementasi UPower.
-- [ ] Brightness, Bluetooth, notification service, UDisks2 storage actions, Polkit authentication agent, dan native StatusNotifier Watcher/Item belum diimplementasikan.
+- [ ] Kontrol brightness logind belum diuji pada perangkat; Bluetooth, notification service, UDisks2 storage actions, Polkit authentication agent, dan native StatusNotifier Watcher/Item belum diimplementasikan.
 - [ ] NetworkManager, UPower, UDisks2, dan Polkit tercatat aktif pada host pemeriksaan; Bluetooth, PipeWire, PipeWire-Pulse, dan WirePlumber tidak aktif. Sesi Wayland live tidak tersedia pada pemeriksaan tersebut.
 - [ ] ISO belum siap: requirement dan integrasi hardware/daemon masih belum lengkap.

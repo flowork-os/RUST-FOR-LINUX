@@ -1526,6 +1526,12 @@ fn apply_system_status(ui: &MainWindow, snap: HostStatusSnapshot) {
         battery_percent: snap.battery_percent,
         battery_label: SharedString::from(snap.battery_label),
         battery_is_placeholder: snap.battery_is_placeholder,
+        brightness_percent: snap.brightness_percent,
+        brightness_label: SharedString::from(snap.brightness_label),
+        brightness_available: snap.brightness_available,
+        brightness_device: SharedString::from(snap.brightness_device),
+        brightness_maximum: snap.brightness_maximum.min(i32::MAX as u32) as i32,
+        brightness_control_error: SharedString::from(snap.brightness_control_error),
         service_bridge_label,
     });
 }
@@ -2766,6 +2772,37 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let ui_weak = ui.as_weak();
+        let brightness_commands = service_commands.clone();
+        ui.on_set_system_brightness(move |percent| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let mut status = ui.get_system_status();
+            if !status.brightness_available {
+                status.brightness_control_error =
+                    SharedString::from("No backlight device is available.");
+                ui.set_system_status(status);
+                return;
+            }
+            let result = brightness_commands
+                .as_ref()
+                .ok_or_else(|| "System service runtime is unavailable.".to_string())
+                .and_then(|commands| {
+                    commands.set_brightness(
+                        status.brightness_device.as_str(),
+                        percent.round().clamp(0.0, 100.0) as u32,
+                        status.brightness_maximum.max(0) as u32,
+                    )
+                });
+            if let Err(error) = result {
+                status.brightness_control_error = SharedString::from(error);
+                ui.set_system_status(status);
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
         let power_commands = service_commands.clone();
         ui.on_power_action_confirmed(move |action| {
             let action = action.to_string();
@@ -3007,6 +3044,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let service_status_timer = Timer::default();
     if let (Some(events), Some(commands)) = (service_events.take(), service_commands) {
         let ui_weak = ui.as_weak();
+        let header_weak = header.as_weak();
+        let refreshing = Arc::clone(&status_refreshing);
         let mut last_refresh = Instant::now();
         let mut event_channel_disconnected = false;
         service_status_timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
@@ -3030,6 +3069,20 @@ fn main() -> Result<(), slint::PlatformError> {
                     Ok(ServiceEvent::PowerActionFinished(Err(error))) => {
                         if let Some(ui) = ui_weak.upgrade() {
                             ui.set_power_error_message(SharedString::from(error));
+                        }
+                    }
+                    Ok(ServiceEvent::BrightnessActionFinished(Ok(()))) => {
+                        refresh_system_status_async(
+                            ui_weak.clone(),
+                            header_weak.clone(),
+                            Arc::clone(&refreshing),
+                        );
+                    }
+                    Ok(ServiceEvent::BrightnessActionFinished(Err(error))) => {
+                        if let Some(ui) = ui_weak.upgrade() {
+                            let mut status = ui.get_system_status();
+                            status.brightness_control_error = SharedString::from(error);
+                            ui.set_system_status(status);
                         }
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
