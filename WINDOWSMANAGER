@@ -2,26 +2,21 @@
 
 ## Batasan wajib
 
-- [ ] Pertahankan compositor **pure Wayland/DRM/KMS**; jangan aktifkan X11 atau XWayland (termasuk fitur `xwayland` Smithay).
-- [ ] Jangan tambahkan GTK, Qt, atau `libappindicator`, baik sebagai dependency langsung maupun transitif. UI native dibuat dengan Slint.
-- [ ] Jaga event loop Smithay dan thread UI Slint tetap non-blocking; pekerjaan I/O dan D-Bus berjalan di background.
+Compositor wajib **pure Wayland/DRM/KMS**, tanpa X11/XWayland, GTK, Qt, atau
+`libappindicator`. I/O, sampling, dan panggilan D-Bus tidak boleh memblokir
+event loop Smithay atau UI Slint.
 
 ## Phase 1 — Manajemen jendela Smithay
 
 - [ ] Tangani lifecycle `xdg-shell` / `xdg_toplevel`:
-  - [ ] `set_maximized` dan `unset_maximized`, dengan menghormati exclusive zone panel/bar dari `wlr-layer-shell`.
-  - [ ] `set_fullscreen` dan `unset_fullscreen`.
-  - [ ] Minimize tanpa menutup jendela; keluarkan dari render list aktif dan simpan status minimized.
   - [ ] Interactive move/resize dengan pointer grab dan cursor resize tepi/sudut.
   - [ ] Close window.
 - [ ] Implementasikan `xdg-decoration-unstable-v1`:
   - [ ] Utamakan SSD (`Mode::ServerSide`) dengan titlebar terpadu dan tombol Minimize, Maximize/Restore, Close.
   - [ ] Fallback ke CSD jika client menolak SSD.
-- [ ] Implementasikan `wlr-foreign-toplevel-management-unstable-v1`:
-  - [ ] Expose title, app_id, active, minimized, dan maximized ke taskbar/panel Slint.
-  - [ ] Dukung aksi focus, minimize, dan restore dari taskbar/panel.
+- [ ] Integrasikan handshake dan aksi `wlr-foreign-toplevel-management` dengan klien Wayland live.
 - [ ] Implementasikan window switcher `Alt+Tab`:
-  - [ ] Tampilkan overlay Slint ringan dan navigasikan pilihan dengan keyboard.
+  - [ ] Uji overlay Slint dan navigasi pilihan dengan keyboard pada sesi Wayland/DRM live.
 - [ ] Jalankan `cargo check` dan tes terarah untuk setiap bagian Phase 1.
 - [ ] Jalankan tes integrasi compositor Wayland/DRM untuk lifecycle, dekorasi, foreign-toplevel, dan `Alt+Tab`.
 
@@ -46,12 +41,9 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Phase 2 — App launcher native Slint
 
-- [ ] Implementasikan launcher native Slint di `src/launcher.rs` dan hubungkan ke UI.
-- [ ] Baca entri `.desktop` dari `/usr/share/applications` dan `~/.local/share/applications` dengan parser native tanpa GTK; entri user memiliki precedence.
-- [ ] Resolve ikon SVG/PNG memakai `freedesktop-icons` tanpa dependency GTK.
-- [ ] Saring entri `NoDisplay=true` dan `Hidden=true`; terima hanya `Type=Application`.
-- [ ] Jalankan aplikasi sebagai proses terpisah memakai argv langsung, paksa `GDK_BACKEND=wayland`, hapus `DISPLAY`, dan paksa Chrome memakai Ozone Wayland; nested shell meneruskan `WAYLAND_DISPLAY` aktif.
-- [ ] Uji launcher pada sesi Wayland/DRM dengan aplikasi yang didukung.
+- [ ] Uji launcher native Slint pada sesi Wayland/DRM dengan aplikasi yang didukung.
+- [ ] Resolusi ikon SVG/PNG memakai `freedesktop-icons` tanpa dependency GTK.
+- [ ] Audit runtime/ISO untuk memastikan launcher dan aplikasi tidak memakai fallback X11.
 
 ## Phase 3 — File manager native Slint
 
@@ -63,11 +55,6 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Phase 4 — Task manager / system monitor native Slint
 
-- [ ] Implementasikan `src/apps/task_manager.rs`.
-- [ ] Tampilkan CPU total/per-core, RAM, swap, disk I/O, dan network RX/TX menggunakan `sysinfo`.
-- [ ] Baca GPU utilization dari `/sys/class/drm/card*/device/gpu_busy_percent` bila tersedia.
-- [ ] Baca temperatur hardware dari `hwmon`.
-- [ ] Tampilkan daftar proses dengan PID, nama, CPU%, memori, status; dukung sorting dan search/filter.
 - [ ] Implementasikan End Task (`SIGTERM`) dan Force Kill (`SIGKILL`) memakai `nix` atau `sysinfo`.
 - [ ] Uji sampling metrik dan kontrol proses.
 
@@ -87,6 +74,34 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [ ] Setelah ditandai selesai, pindahkan item tersebut ke bagian **Selesai — stabil dan sudah dieksekusi** di bawah.
 
 ## Selesai — stabil dan sudah dieksekusi
+
+### Verifikasi 20 item implementasi dan unit test — 2026-12-16
+
+Item di bawah ini sudah diperiksa pada source, dibangun, dan/atau diuji unit
+sesuai cakupannya. Ini bukan klaim uji klien Wayland/DRM live, audit paket ISO,
+atau validasi semua perangkat. Item integrasi live tetap berada di checklist
+aktif di atas.
+
+- [x] Build DRM compositor hanya memakai feature DRM; graph Cargo Smithay tidak memuat X11/XWayland.
+- [x] Graph Cargo shell Slint Wayland/wgpu tidak memuat GTK, Qt, atau `libappindicator`.
+- [x] Sampling Task Manager dijalankan pada worker, bukan event loop Slint; tes worker lulus.
+- [x] Request `set_maximized`/`unset_maximized` ditangani dan memakai work area di bawah panel; tes geometri work area lulus.
+- [x] Request `set_fullscreen`/`unset_fullscreen` ditangani dan geometri sebelumnya disimpan untuk restore.
+- [x] Request minimize meng-unmap window dan menyimpan lokasi untuk restore.
+- [x] Global dan lifecycle `wlr-foreign-toplevel-management` diimplementasikan pada compositor.
+- [x] Metadata title, app_id, active, minimized, maximized, dan fullscreen dipublikasikan sebagai state foreign-toplevel.
+- [x] Aksi focus, minimize, restore, maximize, fullscreen, dan close diteruskan ke compositor dari foreign-toplevel.
+- [x] Window switcher memakai riwayat MRU; tes siklus maju/mundur lulus dan overlay Slint terhubung melalui IPC.
+- [x] `cargo check`/kompilasi dan tes terarah compositor DRM serta shell dijalankan untuk perubahan yang diverifikasi.
+- [x] Launcher native tersedia di `src/launcher.rs` dan terhubung ke UI Slint.
+- [x] Parser `.desktop` membaca lokasi user dan system; entry user menang atas ID yang sama.
+- [x] Parser menyaring `NoDisplay=true`/`Hidden=true` dan menerima hanya `Type=Application`.
+- [x] Launcher meneruskan executable/argumen terpisah, menghapus `DISPLAY`, menetapkan Wayland, dan memilih Ozone Wayland untuk Chrome.
+- [x] Task Manager native berada di `src/task_manager.rs`, dengan panel di `ui/task_manager.slint` dan sampling worker.
+- [x] CPU, RAM, swap, disk I/O, dan network RX/TX dibaca dari `/proc`; fixture tests lulus (bukan `sysinfo`).
+- [x] Utilisasi GPU opsional dibaca dari DRM sysfs dan nilai di luar 0–100 ditolak oleh parser.
+- [x] Temperatur hardware opsional dibaca dari `hwmon`; tes fixture dan parsing sensor lulus.
+- [x] Daftar proses memuat PID/nama/CPU/memori/status dengan search dan sorting; tes backend lulus.
 
 ### Task manager — Linux data-source foundation (10 verifikasi)
 
@@ -156,9 +171,11 @@ validasi terhadap proses/hardware live tetap belum selesai.
 ### Task manager — UI Slint dan integrasi worker (20 verifikasi)
 
 Panel native dan integrasinya berada di `sources/flowork-slint-preview/ui/task_manager.slint`,
-`ui/app.slint`, dan `src/main.rs`. Suite shell lengkap lulus 137/137; enam tes
-khusus memeriksa pemformatan, model row Slint, sort mapping, sampling `/proc`
-host, worker asynchronous, dan disconnect. `cargo check --features
+`ui/app.slint`, dan `src/main.rs`. Suite shell lengkap lulus 162/162 pada
+renderer default dan `renderer-wgpu` (2026-12-16); enam tes khusus memeriksa
+pemformatan, model row Slint, sort
+mapping, sampling `/proc` host, worker asynchronous, dan disconnect.
+`cargo check --features
 renderer-wgpu` serta pemeriksaan feature tree shell lulus tanpa X11/XWayland,
 GTK, Qt, atau libappindicator. Uji visual pada sesi Wayland/DRM dan aksi
 SIGTERM/SIGKILL terhadap proses live belum dilakukan.
