@@ -40,7 +40,7 @@ use smithay::{
         },
     },
     delegate_compositor, delegate_data_device, delegate_output, delegate_primary_selection,
-    delegate_seat, delegate_shm, delegate_xdg_shell,
+    delegate_seat, delegate_shm, delegate_xdg_decoration, delegate_xdg_shell,
     desktop::{
         find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output,
         space::{space_render_elements, Space},
@@ -60,6 +60,7 @@ use smithay::{
         calloop::{
             generic::Generic, EventLoop, Interest, LoopHandle, Mode as CalloopMode, PostAction,
         },
+        wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             backend::{ClientData, ClientId, DisconnectReason, GlobalId},
@@ -86,6 +87,7 @@ use smithay::{
             SelectionHandler,
         },
         shell::wlr_layer::{Layer, WlrLayerShellHandler, WlrLayerShellState},
+        shell::xdg::decoration::{XdgDecorationHandler, XdgDecorationState},
         shell::xdg::{
             PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
             XdgShellState, XdgToplevelSurfaceData,
@@ -118,6 +120,10 @@ use std::process::Stdio;
 #[cfg(feature = "nested-winit")]
 use std::thread;
 use tracing::{info, warn};
+use wayland_protocols_wlr::foreign_toplevel::v1::server::{
+    zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+    zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
+};
 use wayland_protocols_wlr::screencopy::v1::server::{
     zwlr_screencopy_frame_v1::{self, ZwlrScreencopyFrameV1},
     zwlr_screencopy_manager_v1::{self, ZwlrScreencopyManagerV1},
@@ -656,7 +662,9 @@ struct FloworkState {
     compositor_state: CompositorState,
     shm_state: ShmState,
     _screencopy_global: GlobalId,
+    _foreign_toplevel_global: GlobalId,
     xdg_shell_state: XdgShellState,
+    _xdg_decoration_state: XdgDecorationState,
     layer_shell_state: WlrLayerShellState,
     #[cfg(feature = "xwayland-compat")]
     xwayland_shell_state: XWaylandShellState,
@@ -700,6 +708,8 @@ struct FloworkState {
     pending_screenshot: Option<PathBuf>,
     pending_screencopies: VecDeque<PendingScreencopy>,
     header_menu_open: bool,
+    foreign_toplevel_managers: Vec<ZwlrForeignToplevelManagerV1>,
+    foreign_toplevel_handles: HashMap<u64, Vec<ZwlrForeignToplevelHandleV1>>,
 }
 
 struct ScreencopyFrameData {
@@ -746,6 +756,29 @@ fn next_mru_index(current: usize, len: usize, reverse: bool) -> Option<usize> {
     } else {
         (current + 1) % len
     })
+}
+
+fn foreign_toplevel_state_bytes(
+    maximized: bool,
+    minimized: bool,
+    focused: bool,
+    fullscreen: bool,
+) -> Vec<u8> {
+    let mut states = Vec::new();
+    for (enabled, state) in [
+        (maximized, zwlr_foreign_toplevel_handle_v1::State::Maximized),
+        (minimized, zwlr_foreign_toplevel_handle_v1::State::Minimized),
+        (focused, zwlr_foreign_toplevel_handle_v1::State::Activated),
+        (
+            fullscreen,
+            zwlr_foreign_toplevel_handle_v1::State::Fullscreen,
+        ),
+    ] {
+        if enabled {
+            states.extend_from_slice(&(state as u32).to_ne_bytes());
+        }
+    }
+    states
 }
 
 fn parse_nested_ipc_request(request: &str) -> NestedIpcRequest<'_> {
@@ -1511,11 +1544,104 @@ impl FloworkState {
                     "app_id": app_id,
                     "is_focused": focused,
                     "is_minimized": state.is_some_and(|state| state.minimized),
-                    "is_maximized": state.is_some_and(|state| state.restore_geometry.is_some()),
+                    "is_maximized": state.is_some_and(|state| {
+                        state.restore_geometry.is_some()
+                            && state.fullscreen_restore_geometry.is_none()
+                    }),
                     "is_fullscreen": state.is_some_and(|state| state.fullscreen_restore_geometry.is_some()),
                 }))
             })
             .collect()
+    }
+
+    fn foreign_window_snapshot(&self, id: u64) -> Option<(String, String, Vec<u8>)> {
+        let window = self
+            .nested_windows()
+            .into_iter()
+            .find(|window| window.get("id").and_then(Value::as_u64) == Some(id))?;
+        let title = window.get("title")?.as_str()?.to_string();
+        let app_id = window.get("app_id")?.as_str()?.to_string();
+        Some((
+            title,
+            app_id,
+            foreign_toplevel_state_bytes(
+                window
+                    .get("is_maximized")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                window
+                    .get("is_minimized")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                window
+                    .get("is_focused")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                window
+                    .get("is_fullscreen")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            ),
+        ))
+    }
+
+    fn announce_foreign_toplevel(&mut self, manager: &ZwlrForeignToplevelManagerV1, id: u64) {
+        let Some((title, app_id, states)) = self.foreign_window_snapshot(id) else {
+            return;
+        };
+        let Some(client) = manager.client() else {
+            return;
+        };
+        let Ok(handle) = client.create_resource::<ZwlrForeignToplevelHandleV1, u64, FloworkState>(
+            &self.display_handle,
+            manager.version(),
+            id,
+        ) else {
+            warn!("Could not create foreign-toplevel handle for window {id}.");
+            return;
+        };
+        manager.toplevel(&handle);
+        handle.title(title);
+        handle.app_id(app_id);
+        handle.state(states);
+        handle.done();
+        self.foreign_toplevel_handles
+            .entry(id)
+            .or_default()
+            .push(handle);
+    }
+
+    fn publish_foreign_toplevel_state(&self, id: u64) {
+        let Some((title, app_id, states)) = self.foreign_window_snapshot(id) else {
+            return;
+        };
+        if let Some(handles) = self.foreign_toplevel_handles.get(&id) {
+            for handle in handles {
+                handle.title(title.clone());
+                handle.app_id(app_id.clone());
+                handle.state(states.clone());
+                handle.done();
+            }
+        }
+    }
+
+    fn publish_all_foreign_toplevel_states(&self) {
+        let ids = self
+            .foreign_toplevel_handles
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        for id in ids {
+            self.publish_foreign_toplevel_state(id);
+        }
+    }
+
+    fn close_foreign_toplevel(&mut self, id: u64) {
+        if let Some(handles) = self.foreign_toplevel_handles.remove(&id) {
+            for handle in handles {
+                handle.closed();
+            }
+        }
     }
 
     fn handle_nested_window_action(&mut self, action: &str, raw_id: &str) -> Result<(), String> {
@@ -1563,6 +1689,7 @@ impl FloworkState {
                     smithay::utils::SERIAL_COUNTER.next_serial(),
                 );
                 self.refresh_pointer_focus();
+                self.publish_foreign_toplevel_state(id);
                 Ok(())
             }
             "minimize" => {
@@ -1577,6 +1704,7 @@ impl FloworkState {
                 }
                 self.restore_keyboard_focus();
                 self.refresh_pointer_focus();
+                self.publish_foreign_toplevel_state(id);
                 Ok(())
             }
             "toggle-maximize" | "maximize" | "unmaximize" => {
@@ -1676,6 +1804,7 @@ impl FloworkState {
                 }
                 self.raise_header_shell_window();
                 self.refresh_pointer_focus();
+                self.publish_foreign_toplevel_state(id);
                 Ok(())
             }
             "fullscreen" | "unfullscreen" | "toggle-fullscreen" => {
@@ -1759,6 +1888,7 @@ impl FloworkState {
                 }
                 self.raise_header_shell_window();
                 self.refresh_pointer_focus();
+                self.publish_foreign_toplevel_state(id);
                 Ok(())
             }
             "close" => {
@@ -1780,10 +1910,13 @@ impl FloworkState {
 
     fn handle_nested_ipc_request(&mut self, request: &str) -> Value {
         match parse_nested_ipc_request(request) {
-            NestedIpcRequest::List => json!({
-                "ok": true,
-                "windows": self.nested_windows(),
-            }),
+            NestedIpcRequest::List => {
+                self.publish_all_foreign_toplevel_states();
+                json!({
+                    "ok": true,
+                    "windows": self.nested_windows(),
+                })
+            }
             NestedIpcRequest::Focus(id) => match self.handle_nested_window_action("focus", id) {
                 Ok(()) => json!({"ok": true}),
                 Err(error) => json!({"ok": false, "error": error}),
@@ -2440,6 +2573,12 @@ impl CompositorHandler for FloworkState {
         let window_committed = window.is_some();
         if let Some(window) = window {
             window.on_commit();
+            let window_id = self.window_ids.iter().find_map(|(id, managed)| {
+                (managed.wl_surface().as_deref() == Some(surface)).then_some(*id)
+            });
+            if let Some(window_id) = window_id {
+                self.publish_foreign_toplevel_state(window_id);
+            }
             if let Some(toplevel) = window.toplevel() {
                 if !toplevel.is_initial_configure_sent() {
                     if !self.is_shell_window(&window) {
@@ -2755,6 +2894,7 @@ impl SeatHandler for FloworkState {
             self.focus_history.retain(|previous| *previous != id);
             self.focus_history.push_back(id);
         }
+        self.publish_all_foreign_toplevel_states();
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -2863,9 +3003,187 @@ impl WlrLayerShellHandler for FloworkState {
     }
 }
 
+impl GlobalDispatch<ZwlrForeignToplevelManagerV1, (), FloworkState> for FloworkState {
+    fn bind(
+        state: &mut FloworkState,
+        dh: &DisplayHandle,
+        client: &Client,
+        resource: New<ZwlrForeignToplevelManagerV1>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, FloworkState>,
+    ) {
+        let manager = data_init.init(resource, ());
+        state.foreign_toplevel_managers.push(manager.clone());
+        let ids = state
+            .window_ids
+            .iter()
+            .filter(|(_, window)| !state.is_shell_window(window))
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>();
+        for id in ids {
+            let Some((title, app_id, states)) = state.foreign_window_snapshot(id) else {
+                continue;
+            };
+            let Ok(handle) = client
+                .create_resource::<ZwlrForeignToplevelHandleV1, u64, FloworkState>(
+                    dh,
+                    manager.version(),
+                    id,
+                )
+            else {
+                warn!("Could not create foreign-toplevel handle for window {id}.");
+                continue;
+            };
+            manager.toplevel(&handle);
+            handle.title(title);
+            handle.app_id(app_id);
+            handle.state(states);
+            handle.done();
+            state
+                .foreign_toplevel_handles
+                .entry(id)
+                .or_default()
+                .push(handle);
+        }
+    }
+
+    fn can_view(_client: Client, _global_data: &()) -> bool {
+        true
+    }
+}
+
+impl Dispatch<ZwlrForeignToplevelManagerV1, (), FloworkState> for FloworkState {
+    fn request(
+        state: &mut FloworkState,
+        client: &Client,
+        manager: &ZwlrForeignToplevelManagerV1,
+        request: zwlr_foreign_toplevel_manager_v1::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, FloworkState>,
+    ) {
+        match request {
+            zwlr_foreign_toplevel_manager_v1::Request::Stop => {
+                state
+                    .foreign_toplevel_managers
+                    .retain(|registered| registered.id() != manager.id());
+                manager.finished();
+            }
+            _ => {}
+        }
+        let _ = client;
+    }
+
+    fn destroyed(
+        state: &mut FloworkState,
+        _client_id: ClientId,
+        manager: &ZwlrForeignToplevelManagerV1,
+        _data: &(),
+    ) {
+        state
+            .foreign_toplevel_managers
+            .retain(|registered| registered.id() != manager.id());
+    }
+}
+
+impl Dispatch<ZwlrForeignToplevelHandleV1, u64, FloworkState> for FloworkState {
+    fn request(
+        state: &mut FloworkState,
+        _client: &Client,
+        handle: &ZwlrForeignToplevelHandleV1,
+        request: zwlr_foreign_toplevel_handle_v1::Request,
+        window_id: &u64,
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, FloworkState>,
+    ) {
+        if !state
+            .foreign_toplevel_handles
+            .get(window_id)
+            .is_some_and(|handles| {
+                handles
+                    .iter()
+                    .any(|registered| registered.id() == handle.id())
+            })
+        {
+            return;
+        }
+        let result = match request {
+            zwlr_foreign_toplevel_handle_v1::Request::SetMaximized => {
+                state.handle_nested_window_action("maximize", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMaximized => {
+                state.handle_nested_window_action("unmaximize", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetMinimized => {
+                state.handle_nested_window_action("minimize", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized => {
+                state.handle_nested_window_action("focus", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::Activate { .. } => {
+                state.handle_nested_window_action("focus", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::Close => {
+                state.handle_nested_window_action("close", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { .. } => {
+                state.handle_nested_window_action("fullscreen", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
+                state.handle_nested_window_action("unfullscreen", &window_id.to_string())
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetRectangle { .. }
+            | zwlr_foreign_toplevel_handle_v1::Request::Destroy => Ok(()),
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
+            warn!("Could not handle foreign-toplevel request for window {window_id}: {error}");
+        }
+        state.publish_foreign_toplevel_state(*window_id);
+        let _ = handle;
+    }
+
+    fn destroyed(
+        state: &mut FloworkState,
+        _client_id: ClientId,
+        handle: &ZwlrForeignToplevelHandleV1,
+        window_id: &u64,
+    ) {
+        if let Some(handles) = state.foreign_toplevel_handles.get_mut(window_id) {
+            handles.retain(|registered| registered.id() != handle.id());
+            if handles.is_empty() {
+                state.foreign_toplevel_handles.remove(window_id);
+            }
+        }
+    }
+}
+
 impl ClientDndGrabHandler for FloworkState {}
 
 impl ServerDndGrabHandler for FloworkState {}
+
+impl XdgDecorationHandler for FloworkState {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(DecorationMode::ServerSide);
+        });
+        toplevel.send_configure();
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: DecorationMode) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(mode);
+        });
+        toplevel.send_configure();
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        toplevel.with_pending_state(|state| {
+            state.decoration_mode = Some(DecorationMode::ServerSide);
+        });
+        toplevel.send_configure();
+    }
+}
 
 impl XdgShellHandler for FloworkState {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -2880,6 +3198,10 @@ impl XdgShellHandler for FloworkState {
             self.next_window_id = self.next_window_id.saturating_add(1);
             self.window_ids.push((id, window.clone()));
             self.window_states.insert(id, ManagedWindowState::default());
+            let managers = self.foreign_toplevel_managers.clone();
+            for manager in managers {
+                self.announce_foreign_toplevel(&manager, id);
+            }
         }
         let initial_size = if is_shell_window {
             self.initial_shell_window_size()
@@ -2981,6 +3303,12 @@ impl XdgShellHandler for FloworkState {
             .elements()
             .find(|window| window.wl_surface().as_deref() == Some(&wl_surface))
             .cloned();
+        let destroyed_id = self.window_ids.iter().find_map(|(id, tracked_window)| {
+            (tracked_window.wl_surface().as_deref() == Some(&wl_surface)).then_some(*id)
+        });
+        if let Some(id) = destroyed_id {
+            self.close_foreign_toplevel(id);
+        }
         self.window_ids.retain(|(_, tracked_window)| {
             tracked_window.wl_surface().as_deref() != Some(&wl_surface)
         });
@@ -3354,6 +3682,7 @@ delegate_output!(FloworkState);
 delegate_seat!(FloworkState);
 delegate_shm!(FloworkState);
 delegate_xdg_shell!(FloworkState);
+delegate_xdg_decoration!(FloworkState);
 #[cfg(feature = "xwayland-compat")]
 smithay::delegate_xwayland_shell!(FloworkState);
 
@@ -3402,10 +3731,13 @@ fn create_state(
     shm_state.update_formats(backend.renderer().shm_formats());
     let screencopy_global =
         display_handle.create_global::<FloworkState, ZwlrScreencopyManagerV1, _>(3, ());
+    let foreign_toplevel_global =
+        display_handle.create_global::<FloworkState, ZwlrForeignToplevelManagerV1, _>(3, ());
     let mut dmabuf_state = DmabufState::new();
     let dmabuf_global = dmabuf_state
         .create_global::<FloworkState>(display_handle, backend.renderer().dmabuf_formats());
     let xdg_shell_state = XdgShellState::new::<FloworkState>(display_handle);
+    let xdg_decoration_state = XdgDecorationState::new::<FloworkState>(display_handle);
     let layer_shell_state = WlrLayerShellState::new::<FloworkState>(display_handle);
     #[cfg(feature = "xwayland-compat")]
     let xwayland_shell_state = XWaylandShellState::new::<FloworkState>(display_handle);
@@ -3501,7 +3833,9 @@ fn create_state(
         compositor_state,
         shm_state,
         _screencopy_global: screencopy_global,
+        _foreign_toplevel_global: foreign_toplevel_global,
         xdg_shell_state,
+        _xdg_decoration_state: xdg_decoration_state,
         layer_shell_state,
         #[cfg(feature = "xwayland-compat")]
         xwayland_shell_state,
@@ -3562,6 +3896,8 @@ fn create_state(
         pending_screenshot: None,
         pending_screencopies: VecDeque::new(),
         header_menu_open: false,
+        foreign_toplevel_managers: Vec::new(),
+        foreign_toplevel_handles: HashMap::new(),
     };
 
     Ok((state, ipc_socket_cleanup))
@@ -4532,6 +4868,24 @@ mod tests {
         assert_eq!(next_mru_index(2, 3, true), Some(1));
         assert_eq!(next_mru_index(0, 1, false), None);
         assert_eq!(next_mru_index(3, 3, false), None);
+    }
+
+    #[test]
+    fn foreign_toplevel_states_encode_each_enabled_state() {
+        let states = foreign_toplevel_state_bytes(true, false, true, true);
+        let decoded = states
+            .chunks_exact(4)
+            .map(|bytes| u32::from_ne_bytes(bytes.try_into().expect("state has four bytes")))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            decoded,
+            vec![
+                zwlr_foreign_toplevel_handle_v1::State::Maximized as u32,
+                zwlr_foreign_toplevel_handle_v1::State::Activated as u32,
+                zwlr_foreign_toplevel_handle_v1::State::Fullscreen as u32,
+            ]
+        );
+        assert!(states.chunks_exact(4).remainder().is_empty());
     }
 
     #[test]

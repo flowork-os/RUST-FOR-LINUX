@@ -29,9 +29,12 @@ Status implementasi saat ini (belum memenuhi syarat untuk dicentang): request
 xdg_toplevel maximize/unmaximize, fullscreen/unfullscreen, dan minimize sudah
 ditangani; IPC memuat toggle/status fullscreen; siklus fokus MRU Alt+Tab sudah
 ada. Taskbar Slint kini menampilkan status fullscreen dan menyediakan aksi
-toggle fullscreen melalui IPC compositor. `cargo check --locked` dan 64 unit
-test shell lulus. Uji lifecycle dengan klien Wayland/DRM live masih tertunda,
-begitu pula dekorasi server-side, protokol foreign-toplevel, dan overlay Slint.
+toggle fullscreen melalui IPC compositor. Smithay mendaftarkan xdg-decoration
+dengan SSD sebagai pilihan awal dan menghormati pilihan CSD client. Protokol
+`wlr-foreign-toplevel-management` mengekspos metadata/state dan aksi taskbar
+untuk activate, minimize, maximize, fullscreen, dan close. Build/unit test
+berhasil, tetapi handshake/aksi protokol di klien Wayland live masih tertunda;
+titlebar SSD belum dirender dan overlay Slint Alt+Tab belum ada.
 
 ## Integrasi visual theme native
 
