@@ -54,9 +54,6 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Phase 4 — Task manager / system monitor native Slint
 
-- [ ] Implementasikan End Task (`SIGTERM`) dan Force Kill (`SIGKILL`) memakai `nix` atau `sysinfo`.
-- [ ] Uji sampling metrik dan kontrol proses.
-
 ## Phase 5 — XDG Desktop Portal native Slint
 
 - [ ] Implementasikan `src/services/portal.rs` sebagai `org.freedesktop.impl.portal.FileChooser` via `zbus`.
@@ -72,4 +69,18 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [ ] Tandai item `[x]` hanya setelah implementasi stabil dan tes yang relevan sudah dieksekusi.
 - [ ] Setelah ditandai selesai, pindahkan item tersebut ke bagian **Selesai — stabil dan sudah dieksekusi** di bawah.
 
+## Selesai — stabil dan sudah dieksekusi
+
+### Task Manager — sampling metrik dan kontrol proses
+
+Backend Task Manager di `sources/flowork-slint-preview/src/task_manager.rs`
+memakai sampler fixture untuk `/proc`, DRM, dan hwmon. Kontrol proses
+mengirim `SIGTERM`/`SIGKILL` melalui argv langsung, menolak PID berbahaya,
+dan meneruskan kegagalan perintah. Verifikasi `cargo test --locked
+task_manager::tests` lulus 31/31 dan `cargo check --locked` lulus.
+Perintah sinyal diuji memakai executable mock, bukan terhadap proses host;
+aksi proses dan tampilan UI Wayland/DRM live masih perlu diuji terpisah.
+
+- [x] End Task (`SIGTERM`) dan Force Kill (`SIGKILL`) tersedia dengan guard PID dan error yang eksplisit.
+- [x] Sampling metrik serta kontrol proses lulus 31 tes terarah; pengujian tidak mengirim sinyal ke proses host.
  
