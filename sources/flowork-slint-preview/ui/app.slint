@@ -800,8 +800,12 @@ export component MainWindow inherits Window {
             confirm-selection => { root.workflow-file-confirmed(); }
             cancel-selection => { root.workflow-file-cancelled(); }
             close-browser => {
-                root.file-browser-open = false;
-                root.agent-attachment-picker-open = false;
+                if (root.workflow-picker-mode) {
+                    root.workflow-file-cancelled();
+                } else {
+                    root.file-browser-open = false;
+                    root.agent-attachment-picker-open = false;
+                }
             }
             minimize-selection => { root.file-browser-open = false; }
         }

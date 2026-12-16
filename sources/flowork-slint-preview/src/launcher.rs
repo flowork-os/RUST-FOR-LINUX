@@ -75,30 +75,54 @@ fn is_web_browser_alias(app: &AppItem) -> bool {
 }
 
 fn chromium_wayland_args(args: &[String], profile_dir: Option<&Path>) -> Vec<String> {
-    let mut nested_args = Vec::with_capacity(args.len() + 3);
-    let mut skip_next = false;
+    let mut nested_args = Vec::with_capacity(args.len() + 5);
+    let mut disabled_features = Vec::new();
+    let mut index = 0;
 
-    for arg in args {
-        if skip_next {
-            skip_next = false;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--disable-features" {
+            if let Some(features) = args.get(index + 1) {
+                disabled_features.extend(features.split(',').map(str::to_string));
+                index += 2;
+                continue;
+            }
+        } else if let Some(features) = arg.strip_prefix("--disable-features=") {
+            disabled_features.extend(features.split(',').map(str::to_string));
+        } else if arg == "--ozone-platform" || (profile_dir.is_some() && arg == "--user-data-dir") {
+            index += 2;
             continue;
         }
 
-        if arg == "--ozone-platform" || (profile_dir.is_some() && arg == "--user-data-dir") {
-            skip_next = true;
-        } else if arg.starts_with("--ozone-platform=")
+        if arg.starts_with("--ozone-platform=")
+            || arg == "--disable-vulkan"
             || (profile_dir.is_some() && arg.starts_with("--user-data-dir="))
+            || arg.starts_with("--disable-features=")
         {
+            index += 1;
             continue;
-        } else {
-            nested_args.push(arg.clone());
         }
+        nested_args.push(arg.clone());
+        index += 1;
     }
 
     if let Some(profile_dir) = profile_dir {
         nested_args.push(format!("--user-data-dir={}", profile_dir.display()));
     }
     nested_args.push("--ozone-platform=wayland".into());
+    nested_args.push("--disable-vulkan".into());
+    for required in ["Vulkan", "VulkanFromANGLE"] {
+        if !disabled_features
+            .iter()
+            .any(|feature| feature.eq_ignore_ascii_case(required))
+        {
+            disabled_features.push(required.into());
+        }
+    }
+    nested_args.push(format!(
+        "--disable-features={}",
+        disabled_features.join(",")
+    ));
     nested_args
 }
 
@@ -1290,7 +1314,30 @@ mod tests {
             vec![
                 "--new-window",
                 "--user-data-dir=/run/user/1000/flowork-nested-chrome-42",
-                "--ozone-platform=wayland"
+                "--ozone-platform=wayland",
+                "--disable-vulkan",
+                "--disable-features=Vulkan,VulkanFromANGLE"
+            ]
+        );
+    }
+
+    #[test]
+    fn chromium_wayland_args_preserve_and_extend_disabled_features() {
+        let args = chromium_wayland_args(
+            &[
+                "--disable-features=Translate,BackForwardCache".into(),
+                "--disable-vulkan".into(),
+                "--ozone-platform=wayland".into(),
+            ],
+            None,
+        );
+
+        assert_eq!(
+            args,
+            vec![
+                "--ozone-platform=wayland",
+                "--disable-vulkan",
+                "--disable-features=Translate,BackForwardCache,Vulkan,VulkanFromANGLE"
             ]
         );
     }
@@ -1416,7 +1463,12 @@ mod tests {
         let command = application_command(&app, None, None);
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
-            vec!["--new-window", "--ozone-platform=wayland"]
+            vec![
+                "--new-window",
+                "--ozone-platform=wayland",
+                "--disable-vulkan",
+                "--disable-features=Vulkan,VulkanFromANGLE"
+            ]
         );
     }
 }

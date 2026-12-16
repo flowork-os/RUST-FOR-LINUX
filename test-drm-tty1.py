@@ -521,6 +521,7 @@ def run_test(seconds: int, url: str, run_id: str, confirmed: bool) -> int:
                     str(CHROME),
                     "--ozone-platform=wayland",
                     "--disable-vulkan",
+                    "--disable-features=Vulkan,VulkanFromANGLE",
                     f"--user-data-dir={profile_dir}",
                     "--no-first-run",
                     "--no-default-browser-check",
