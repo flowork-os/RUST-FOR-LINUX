@@ -111,6 +111,7 @@ done
 start_app "Chrome with the 9Router dashboard" "$chrome" \
     --ozone-platform=wayland \
     --disable-vulkan \
+    --disable-features=Vulkan,VulkanFromANGLE \
     "--user-data-dir=$chrome_profile" \
     --no-first-run \
     --no-default-browser-check \

@@ -3873,24 +3873,7 @@ fn create_state(
         mrflow_shortcut_key_held: false,
         wayland_display: socket_name.to_owned(),
         #[cfg(feature = "drm")]
-        named_cursor_parts: vec![
-            (
-                Point::from((-6, -6)),
-                SolidColorBuffer::new((3, 13), [0.0, 0.0, 0.0, 1.0]),
-            ),
-            (
-                Point::from((-6, -6)),
-                SolidColorBuffer::new((13, 3), [0.0, 0.0, 0.0, 1.0]),
-            ),
-            (
-                Point::from((-5, -5)),
-                SolidColorBuffer::new((1, 11), [1.0, 1.0, 1.0, 1.0]),
-            ),
-            (
-                Point::from((-5, -5)),
-                SolidColorBuffer::new((11, 1), [1.0, 1.0, 1.0, 1.0]),
-            ),
-        ],
+        named_cursor_parts: default_named_cursor_parts(),
         popup_manager: PopupManager::default(),
         input_serials: VecDeque::new(),
         output,
@@ -4433,6 +4416,53 @@ fn run_winit() -> Result<(), Box<dyn Error>> {
     }
 
     Ok(())
+}
+
+#[cfg(feature = "drm")]
+fn default_named_cursor_parts() -> Vec<(Point<i32, Logical>, SolidColorBuffer)> {
+    const ARROW_ROWS: &[(i32, i32)] = &[
+        (0, 2),
+        (0, 4),
+        (0, 6),
+        (0, 8),
+        (0, 10),
+        (0, 12),
+        (0, 14),
+        (0, 16),
+        (0, 18),
+        (0, 18),
+        (0, 16),
+        (0, 14),
+        (0, 12),
+        (0, 10),
+        (0, 8),
+        (0, 7),
+        (1, 7),
+        (2, 8),
+        (3, 9),
+        (4, 10),
+        (5, 11),
+        (6, 12),
+        (7, 13),
+        (8, 14),
+    ];
+
+    let mut parts = Vec::with_capacity(ARROW_ROWS.len() * 2);
+    for (y, (x, width)) in ARROW_ROWS.iter().copied().enumerate() {
+        parts.push((
+            Point::from((x, y as i32)),
+            SolidColorBuffer::new((width, 1), [0.0, 0.0, 0.0, 1.0]),
+        ));
+    }
+    for (y, (x, width)) in ARROW_ROWS.iter().copied().enumerate().skip(1) {
+        if width > 2 {
+            parts.push((
+                Point::from((x + 1, y as i32)),
+                SolidColorBuffer::new((width - 2, 1), [1.0, 1.0, 1.0, 1.0]),
+            ));
+        }
+    }
+    parts
 }
 
 #[cfg(feature = "drm")]

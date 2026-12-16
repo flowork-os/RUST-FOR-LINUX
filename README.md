@@ -21,10 +21,12 @@ CLI, Connector, 9Router, and Alacritty.
 - `sources/flowork-runtime/` — restored from a GitHub Release asset so large
   prebuilt runtime files do not bloat Git history.
 - `test-drm-tty1.py` — bounded live DRM test for TTY1.
+- `tty1.md` — autologin, safe TTY1 switching, and five-minute return tutorial.
 - `test-evidence/` — test logs; the ISO build does not copy this directory.
 
 See [ARCHITECT.md](./ARCHITECT.md) for the architecture specification and
-the recorded TTY1 test procedure.
+the recorded TTY1 test procedure. See [tty1.md](./tty1.md) for the autologin
+and timed TTY-switch instructions.
 
 ## Runtime assets and workspace upload
 

@@ -129,6 +129,10 @@ export component MainWindow inherits Window {
     in-out property <bool> task-manager-open: false;
     in-out property <bool> workflow-picker-mode: false;
     in-out property <string> workflow-picker-title: "";
+    in-out property <int> workflow-picker-minimum-files: 1;
+    in-out property <string> workflow-picker-text;
+    in-out property <string> workflow-picker-text-hint: "";
+    in-out property <bool> workflow-picker-text-required: false;
     in-out property <bool> workflow-error-open: false;
     in-out property <string> workflow-error-title: "";
     in-out property <string> workflow-error-message: "";
@@ -699,6 +703,10 @@ export component MainWindow inherits Window {
             current-folder-name: root.current-folder-name;
             selection-mode: root.workflow-picker-mode;
             selection-title: root.workflow-picker-title;
+            selection-minimum-files: root.workflow-picker-minimum-files;
+            selection-text <=> root.workflow-picker-text;
+            selection-text-hint: root.workflow-picker-text-hint;
+            selection-text-required: root.workflow-picker-text-required;
             breadcrumbs: root.breadcrumbs;
             folder-search-query <=> root.folder-search-query;
             view-mode: root.view-mode;
@@ -795,6 +803,7 @@ export component MainWindow inherits Window {
                 root.file-browser-open = false;
                 root.agent-attachment-picker-open = false;
             }
+            minimize-selection => { root.file-browser-open = false; }
         }
 
         agent-chat-panel := DesktopAgentChatPanel {

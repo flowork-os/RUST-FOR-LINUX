@@ -115,6 +115,12 @@ class NativeAppStartupTests(unittest.TestCase):
                     self.assertEqual(app["gdk"], "wayland")
                     self.assertIsNone(app.get("xauthority"))
                 self.assertIn("http://127.0.0.1:20128/dashboard", launched["chrome"]["argv"])
+                self.assertIn("--ozone-platform=wayland", launched["chrome"]["argv"])
+                self.assertIn("--disable-vulkan", launched["chrome"]["argv"])
+                self.assertIn(
+                    "--disable-features=Vulkan,VulkanFromANGLE",
+                    launched["chrome"]["argv"],
+                )
                 self.assertIn(str(root / "flowork-rust-workspace"), launched["code"]["argv"])
                 terminal_args = (root / "terminal.args").read_text(encoding="utf-8").split()
                 self.assertIn("-e", terminal_args)

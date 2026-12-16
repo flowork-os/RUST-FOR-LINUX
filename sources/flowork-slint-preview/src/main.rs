@@ -135,6 +135,9 @@ struct WorkflowInputSpec {
     title: &'static str,
     filter: &'static str,
     extensions: &'static [&'static str],
+    minimum_selected_files: usize,
+    text_hint: &'static str,
+    text_required: bool,
 }
 
 #[derive(Debug)]
@@ -1023,31 +1026,75 @@ fn speak_agent_reply(response: &str, reset: bool) -> Result<(), String> {
 
 fn workflow_input_spec(workflow_id: i32) -> Option<WorkflowInputSpec> {
     const AUDIO_EXTENSIONS: &[&str] = &["wav", "mp3", "flac", "ogg", "m4a", "aac", "opus"];
+    const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"];
+    const AUDIO_AND_IMAGE_EXTENSIONS: &[&str] = &[
+        "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "png", "jpg", "jpeg", "webp", "bmp",
+        "tif", "tiff",
+    ];
     match workflow_id {
         1 => Some(WorkflowInputSpec {
             title: "Choose audio for Vocal Master",
             filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
             extensions: AUDIO_EXTENSIONS,
+            minimum_selected_files: 1,
+            text_hint: "",
+            text_required: false,
         }),
         2 => Some(WorkflowInputSpec {
             title: "Choose audio for Stem Split",
             filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
             extensions: AUDIO_EXTENSIONS,
+            minimum_selected_files: 1,
+            text_hint: "",
+            text_required: false,
         }),
         3 => Some(WorkflowInputSpec {
             title: "Choose audio for Suno 59s",
             filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
             extensions: AUDIO_EXTENSIONS,
+            minimum_selected_files: 1,
+            text_hint: "",
+            text_required: false,
+        }),
+        4 => Some(WorkflowInputSpec {
+            title: "Create Title Generator output",
+            filter: "Enter a title or select one audio file",
+            extensions: AUDIO_EXTENSIONS,
+            minimum_selected_files: 0,
+            text_hint: "Title or audio file",
+            text_required: false,
+        }),
+        5 => Some(WorkflowInputSpec {
+            title: "Choose image for Background Remove",
+            filter: "Image files: .png, .jpg, .jpeg, .webp, .bmp, .tif, .tiff",
+            extensions: IMAGE_EXTENSIONS,
+            minimum_selected_files: 1,
+            text_hint: "",
+            text_required: false,
+        }),
+        6 => Some(WorkflowInputSpec {
+            title: "Choose two images for Suno Cover",
+            filter: "Select two images with successive clicks, then enter the cover title",
+            extensions: IMAGE_EXTENSIONS,
+            minimum_selected_files: 2,
+            text_hint: "Main cover title (required)",
+            text_required: true,
+        }),
+        7 => Some(WorkflowInputSpec {
+            title: "Choose audio and image(s) for 4K Render",
+            filter: "Select one audio file and at least one image with successive clicks",
+            extensions: AUDIO_AND_IMAGE_EXTENSIONS,
+            minimum_selected_files: 2,
+            text_hint: "",
+            text_required: false,
         }),
         8 => Some(WorkflowInputSpec {
             title: "Choose audio for Track Split",
             filter: "Audio files: .wav, .mp3, .flac, .ogg, .m4a, .aac, .opus",
             extensions: AUDIO_EXTENSIONS,
-        }),
-        5 => Some(WorkflowInputSpec {
-            title: "Choose image for Background Remove",
-            filter: "Image files: .png, .jpg, .jpeg, .webp, .bmp, .tif, .tiff",
-            extensions: &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],
+            minimum_selected_files: 1,
+            text_hint: "",
+            text_required: false,
         }),
         _ => None,
     }
@@ -1069,6 +1116,60 @@ fn workflow_input_extension_allowed(path: &Path, spec: WorkflowInputSpec) -> boo
     path_has_allowed_extension(path, spec.extensions)
 }
 
+fn validate_workflow_selection(
+    workflow_id: i32,
+    paths: &[PathBuf],
+    text: &str,
+) -> Result<(), String> {
+    let spec = workflow_input_spec(workflow_id)
+        .ok_or_else(|| format!("Unknown desktop workflow menu: {workflow_id}."))?;
+    for path in paths {
+        validate_workflow_input(path, spec)?;
+    }
+
+    match workflow_id {
+        1..=3 | 5 | 8 if paths.len() == 1 => Ok(()),
+        1..=3 | 5 | 8 => Err("Select exactly one supported input file.".to_string()),
+        4 if paths.len() > 1 => Err("Select no more than one audio file.".to_string()),
+        4 if !paths.is_empty() && !text.trim().is_empty() => {
+            Err("Choose a title or an audio file, not both.".to_string())
+        }
+        4 if paths.is_empty() && text.trim().is_empty() => {
+            Err("Enter a title or select one audio file.".to_string())
+        }
+        4 => Ok(()),
+        6 if paths.len() != 2 => Err("Select exactly two images for Suno Cover.".to_string()),
+        6 if text.trim().is_empty() => Err("Enter the main title for the cover.".to_string()),
+        6 => Ok(()),
+        7 => {
+            let audio_count = paths
+                .iter()
+                .filter(|path| {
+                    path_has_allowed_extension(
+                        path,
+                        &["wav", "mp3", "flac", "ogg", "m4a", "aac", "opus"],
+                    )
+                })
+                .count();
+            let image_count = paths
+                .iter()
+                .filter(|path| {
+                    path_has_allowed_extension(
+                        path,
+                        &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],
+                    )
+                })
+                .count();
+            if audio_count != 1 || image_count == 0 || paths.len() != audio_count + image_count {
+                Err("Select exactly one audio file and at least one image.".to_string())
+            } else {
+                Ok(())
+            }
+        }
+        _ => Err(format!("Unknown desktop workflow menu: {workflow_id}.")),
+    }
+}
+
 fn path_has_allowed_extension(path: &Path, extensions: &[&str]) -> bool {
     let extension = path
         .extension()
@@ -1081,7 +1182,8 @@ fn path_has_allowed_extension(path: &Path, extensions: &[&str]) -> bool {
 
 fn build_spatial_workflow_command(
     workflow_id: i32,
-    input: Option<&Path>,
+    inputs: &[PathBuf],
+    text: &str,
 ) -> Result<Command, String> {
     let mut command = match workflow_id {
         1 => Command::new("/opt/floworkos/bin/flowork-vocal-master"),
@@ -1090,18 +1192,16 @@ fn build_spatial_workflow_command(
         4 => Command::new("/usr/bin/python3"),
         6 => Command::new("/opt/floworkos/bin/flowork-suno-cover"),
         7 => {
-            let installed_studio = Path::new("/opt/floworkos/bin/flowork-render-4k-studio");
-            if installed_studio.is_file() {
-                Command::new(installed_studio)
+            let installed_renderer = Path::new("/opt/floworkos/bin/flowork-render-4k");
+            if installed_renderer.is_file() {
+                Command::new(installed_renderer)
             } else {
-                let source_studio = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../bin/flowork-render-4k-studio");
-                if !source_studio.is_file() {
-                    return Err("The Flowork 4K Render Studio launcher is not installed.".into());
+                let source_renderer = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../flowork-runtime/bin/flowork-render-4k");
+                if !source_renderer.is_file() {
+                    return Err("The Flowork 4K Render launcher is not installed.".into());
                 }
-                let mut command = Command::new("/usr/bin/python3");
-                command.arg(source_studio);
-                command
+                Command::new(source_renderer)
             }
         }
         8 => Command::new("/opt/floworkos/bin/flowork-track-split"),
@@ -1110,21 +1210,67 @@ fn build_spatial_workflow_command(
 
     match workflow_id {
         1 | 3 | 8 => {
-            let input = input.ok_or_else(|| "Choose an audio file first.".to_string())?;
-            command.arg(input);
+            command.arg(
+                inputs
+                    .first()
+                    .ok_or_else(|| "Choose an audio file first.".to_string())?,
+            );
         }
         2 => {
-            let input = input.ok_or_else(|| "Choose an audio file first.".to_string())?;
-            command.arg("split-stem").arg(input);
+            command.arg("split-stem").arg(
+                inputs
+                    .first()
+                    .ok_or_else(|| "Choose an audio file first.".to_string())?,
+            );
         }
         4 => {
             command.arg("/opt/floworkos/engine/title_generator/title_generator.py");
+            if let Some(input) = inputs.first() {
+                command.arg(input);
+            } else {
+                command.arg(text.trim());
+            }
         }
         5 => {
-            let input = input.ok_or_else(|| "Choose an image file first.".to_string())?;
-            command.arg("remove-bg").arg(input);
+            command.arg("remove-bg").arg(
+                inputs
+                    .first()
+                    .ok_or_else(|| "Choose an image file first.".to_string())?,
+            );
         }
-        6 | 7 => {}
+        6 => {
+            let left_image = inputs
+                .first()
+                .ok_or_else(|| "Choose two images for Suno Cover.".to_string())?;
+            let right_image = inputs
+                .get(1)
+                .ok_or_else(|| "Choose two images for Suno Cover.".to_string())?;
+            command
+                .arg(left_image)
+                .arg(right_image)
+                .arg("--title")
+                .arg(text.trim());
+        }
+        7 => {
+            let audio = inputs
+                .iter()
+                .find(|path| {
+                    path_has_allowed_extension(
+                        path,
+                        &["wav", "mp3", "flac", "ogg", "m4a", "aac", "opus"],
+                    )
+                })
+                .ok_or_else(|| "Choose one audio file for 4K Render.".to_string())?;
+            command.arg("--audio").arg(audio);
+            for image in inputs.iter().filter(|path| {
+                path_has_allowed_extension(
+                    path,
+                    &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],
+                )
+            }) {
+                command.arg("--image").arg(image);
+            }
+        }
         _ => return Err(format!("Unknown desktop workflow menu: {workflow_id}.")),
     }
 
@@ -1134,7 +1280,8 @@ fn build_spatial_workflow_command(
 
 fn run_spatial_workflow(
     workflow_id: i32,
-    input: Option<PathBuf>,
+    inputs: Vec<PathBuf>,
+    text: String,
     error_sender: Sender<(String, String)>,
 ) {
     let label = match workflow_id {
@@ -1150,7 +1297,7 @@ fn run_spatial_workflow(
     };
 
     std::thread::spawn(move || {
-        let mut command = match build_spatial_workflow_command(workflow_id, input.as_deref()) {
+        let mut command = match build_spatial_workflow_command(workflow_id, &inputs, &text) {
             Ok(command) => command,
             Err(error) => {
                 show_workflow_error(&error_sender, label, error);
@@ -2673,6 +2820,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     *pending.borrow_mut() = Some((workflow_id, spec));
                     ui.set_file_browser_open(true);
                     ui.set_workflow_picker_title(SharedString::from(spec.title));
+                    ui.set_workflow_picker_minimum_files(spec.minimum_selected_files as i32);
+                    ui.set_workflow_picker_text_hint(SharedString::from(spec.text_hint));
+                    ui.set_workflow_picker_text_required(spec.text_required);
+                    ui.set_workflow_picker_text(SharedString::default());
                     ui.set_workflow_picker_mode(true);
                     ui.set_agent_attachment_picker_open(false);
                     ui.set_file_error_message(SharedString::default());
@@ -2689,7 +2840,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     reload_directory(&ui, &mut fs, current_dir);
                 }
             } else {
-                run_spatial_workflow(workflow_id, None, error_sender.clone());
+                run_spatial_workflow(workflow_id, Vec::new(), String::new(), error_sender.clone());
             }
         });
     }
@@ -2701,20 +2852,13 @@ fn main() -> Result<(), slint::PlatformError> {
         let error_sender = workflow_error_sender.clone();
         ui.on_workflow_file_confirmed(move || {
             if let Some(ui) = ui_weak.upgrade() {
-                let Some((workflow_id, spec)) = *pending.borrow() else {
-                    ui.set_file_error_message(SharedString::from(
-                        "No file-based workflow is awaiting input.",
-                    ));
+                let Some((workflow_id, _spec)) = *pending.borrow() else {
+                    ui.set_file_error_message(SharedString::from("No workflow is awaiting input."));
                     return;
                 };
                 let selected = fm.borrow().selected_paths.clone();
-                if selected.len() != 1 {
-                    ui.set_file_error_message(SharedString::from(
-                        "Select exactly one file to continue.",
-                    ));
-                    return;
-                }
-                if let Err(error) = validate_workflow_input(&selected[0], spec) {
+                let text = ui.get_workflow_picker_text().to_string();
+                if let Err(error) = validate_workflow_selection(workflow_id, &selected, &text) {
                     ui.set_file_error_message(SharedString::from(error));
                     return;
                 }
@@ -2728,9 +2872,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 ui.set_workflow_picker_mode(false);
                 ui.set_file_browser_open(false);
+                ui.set_workflow_picker_text(SharedString::default());
                 ui.set_file_error_message(SharedString::default());
                 ui.set_file_info_message(SharedString::default());
-                run_spatial_workflow(workflow_id, Some(selected[0].clone()), error_sender.clone());
+                run_spatial_workflow(workflow_id, selected, text, error_sender.clone());
             }
         });
     }
@@ -2750,6 +2895,7 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_workflow_picker_mode(false);
                 ui.set_file_browser_open(false);
+                ui.set_workflow_picker_text(SharedString::default());
                 ui.set_file_error_message(SharedString::default());
                 ui.set_file_info_message(SharedString::default());
             }
@@ -3648,7 +3794,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         &mut selected,
                         &mut anchor,
                         idx as usize,
-                        ctrl,
+                        ctrl || ui.get_workflow_picker_mode(),
                         shift,
                     );
                     fs.selected_paths = selected;
@@ -4522,8 +4668,8 @@ mod tests {
     use super::{
         build_spatial_workflow_command, capture_smithay_screenshot_to, create_directory_watcher,
         extract_presentations, parse_mrflow_stream_event, path_has_allowed_extension,
-        take_ready_speech_chunks, validate_wayland_screenshot_session, workflow_input_spec,
-        MrFlowStreamEvent, WorkflowInputSpec,
+        take_ready_speech_chunks, validate_wayland_screenshot_session, validate_workflow_selection,
+        workflow_input_spec, MrFlowStreamEvent, WorkflowInputSpec,
     };
     use notify::{RecursiveMode, Watcher};
     use std::ffi::OsStr;
@@ -4671,87 +4817,153 @@ mod tests {
     }
 
     #[test]
-    fn desktop_workflows_map_to_native_runtime_commands() {
-        let input = Path::new("/tmp/flowork-workflow-test.wav");
+    fn desktop_workflows_map_to_runnable_runtime_commands() {
+        let audio = Path::new("/tmp/flowork-workflow-test.wav").to_path_buf();
+        let image = Path::new("/tmp/flowork-workflow-test.png").to_path_buf();
+        let second_image = Path::new("/tmp/flowork-workflow-test-2.png").to_path_buf();
         let cases = [
             (
                 1,
                 "/opt/floworkos/bin/flowork-vocal-master",
-                vec![input.display().to_string()],
+                vec![audio.display().to_string()],
+                vec![audio.clone()],
+                "",
             ),
             (
                 2,
                 "/opt/floworkos/bin/flowork-transformer",
-                vec!["split-stem".into(), input.display().to_string()],
+                vec!["split-stem".into(), audio.display().to_string()],
+                vec![audio.clone()],
+                "",
             ),
             (
                 3,
                 "/opt/floworkos/bin/flowork-suno-59s",
-                vec![input.display().to_string()],
+                vec![audio.display().to_string()],
+                vec![audio.clone()],
+                "",
             ),
             (
                 4,
                 "/usr/bin/python3",
-                vec!["/opt/floworkos/engine/title_generator/title_generator.py".into()],
+                vec![
+                    "/opt/floworkos/engine/title_generator/title_generator.py".into(),
+                    "Test title".into(),
+                ],
+                vec![],
+                "Test title",
             ),
             (
                 5,
                 "/opt/floworkos/bin/flowork-transformer",
-                vec!["remove-bg".into(), input.display().to_string()],
+                vec!["remove-bg".into(), image.display().to_string()],
+                vec![image.clone()],
+                "",
             ),
-            (6, "/opt/floworkos/bin/flowork-suno-cover", vec![]),
+            (
+                6,
+                "/opt/floworkos/bin/flowork-suno-cover",
+                vec![
+                    image.display().to_string(),
+                    second_image.display().to_string(),
+                    "--title".into(),
+                    "Cover title".into(),
+                ],
+                vec![image.clone(), second_image.clone()],
+                "Cover title",
+            ),
             (
                 8,
                 "/opt/floworkos/bin/flowork-track-split",
-                vec![input.display().to_string()],
+                vec![audio.display().to_string()],
+                vec![audio.clone()],
+                "",
             ),
         ];
 
-        for (workflow_id, expected_program, expected_args) in cases {
-            let input_for_workflow = matches!(workflow_id, 1 | 2 | 3 | 5 | 8).then_some(input);
-            let command = build_spatial_workflow_command(workflow_id, input_for_workflow)
-                .expect("legacy workflow command should be configured");
+        for (workflow_id, expected_program, expected_args, inputs, text) in cases {
+            let command = build_spatial_workflow_command(workflow_id, &inputs, text)
+                .expect("workflow command should be configured");
             assert_eq!(command.get_program().to_string_lossy(), expected_program);
             assert_eq!(command_args(&command), expected_args);
         }
 
-        let installed_studio = Path::new("/opt/floworkos/bin/flowork-render-4k-studio");
-        let source_studio =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/flowork-render-4k-studio");
-        match build_spatial_workflow_command(7, None) {
-            Ok(command) if installed_studio.is_file() => {
-                assert_eq!(
-                    command.get_program().to_string_lossy(),
-                    installed_studio.to_string_lossy()
-                );
-            }
-            Ok(command) if source_studio.is_file() => {
-                assert_eq!(command.get_program(), OsStr::new("/usr/bin/python3"));
-                assert_eq!(
-                    command_args(&command),
-                    vec![source_studio.display().to_string()]
-                );
-            }
-            Err(error) if !installed_studio.is_file() && !source_studio.is_file() => {
-                assert_eq!(
-                    error,
-                    "The Flowork 4K Render Studio launcher is not installed."
-                );
-            }
-            result => panic!("Unexpected 4K render launcher result: {result:?}"),
-        }
+        let installed_renderer = Path::new("/opt/floworkos/bin/flowork-render-4k");
+        let source_renderer =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../flowork-runtime/bin/flowork-render-4k");
+        let renderer_path = if installed_renderer.is_file() {
+            installed_renderer.to_path_buf()
+        } else {
+            source_renderer
+        };
+        let command = build_spatial_workflow_command(
+            7,
+            &[audio.clone(), image.clone(), second_image.clone()],
+            "",
+        )
+        .expect("4K renderer should be present in runtime or source payload");
+        assert_eq!(command.get_program(), renderer_path);
+        assert_eq!(
+            command_args(&command),
+            vec![
+                "--audio".into(),
+                audio.display().to_string(),
+                "--image".into(),
+                image.display().to_string(),
+                "--image".into(),
+                second_image.display().to_string(),
+            ]
+        );
     }
 
     #[test]
-    fn media_workflows_require_input_and_unknown_menu_ids_are_rejected() {
-        for workflow_id in [1, 2, 3, 5, 8] {
-            assert!(
-                build_spatial_workflow_command(workflow_id, None).is_err(),
-                "workflow {workflow_id} must require an input file"
-            );
-        }
+    fn workflow_inputs_validate_each_menu_contract() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after Unix epoch")
+            .as_nanos();
+        let test_dir = std::env::temp_dir().join(format!(
+            "flowork-workflow-input-test-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&test_dir).expect("create isolated workflow input directory");
+        let audio = test_dir.join("audio.wav");
+        let image = test_dir.join("cover.png");
+        let second_image = test_dir.join("cover-2.png");
+        std::fs::write(&audio, b"audio fixture").expect("create audio fixture");
+        std::fs::write(&image, b"image fixture").expect("create image fixture");
+        std::fs::write(&second_image, b"second image fixture")
+            .expect("create second image fixture");
 
-        assert!(build_spatial_workflow_command(9, None).is_err());
+        let one_audio_workflows = [1, 2, 3, 8];
+        for workflow_id in one_audio_workflows {
+            assert!(
+                validate_workflow_selection(workflow_id, std::slice::from_ref(&audio), "").is_ok()
+            );
+            assert!(validate_workflow_selection(workflow_id, &[], "").is_err());
+        }
+        assert!(validate_workflow_selection(4, &[], "My song").is_ok());
+        assert!(validate_workflow_selection(4, &[], "  ").is_err());
+        assert!(validate_workflow_selection(4, std::slice::from_ref(&audio), "").is_ok());
+        assert!(validate_workflow_selection(4, std::slice::from_ref(&audio), "My song").is_err());
+        assert!(validate_workflow_selection(5, std::slice::from_ref(&image), "").is_ok());
+        assert!(
+            validate_workflow_selection(6, &[image.clone(), second_image.clone()], "Cover").is_ok()
+        );
+        assert!(validate_workflow_selection(6, std::slice::from_ref(&image), "Cover").is_err());
+        assert!(
+            validate_workflow_selection(6, &[image.clone(), second_image.clone()], "").is_err()
+        );
+        assert!(validate_workflow_selection(7, &[audio.clone(), image.clone()], "").is_ok());
+        assert!(validate_workflow_selection(
+            7,
+            &[audio.clone(), image.clone(), second_image.clone()],
+            ""
+        )
+        .is_ok());
+        assert!(validate_workflow_selection(7, std::slice::from_ref(&audio), "").is_err());
+        assert!(validate_workflow_selection(9, &[], "").is_err());
+        std::fs::remove_dir_all(&test_dir).expect("remove workflow input fixtures");
     }
 
     #[test]
@@ -4761,6 +4973,9 @@ mod tests {
         let suno = workflow_input_spec(3).expect("Suno 59s needs an audio picker");
         let track_split = workflow_input_spec(8).expect("Track Split needs an audio picker");
         let image = workflow_input_spec(5).expect("Background Remove needs an image picker");
+        let title = workflow_input_spec(4).expect("Title Generator needs text or audio input");
+        let cover = workflow_input_spec(6).expect("Suno Cover needs two images and a title");
+        let render = workflow_input_spec(7).expect("4K Render needs audio and image inputs");
 
         assert_eq!(audio.extensions, stem_split.extensions);
         assert_eq!(audio.extensions, suno.extensions);
@@ -4781,9 +4996,22 @@ mod tests {
             Path::new("track.wav"),
             image.extensions
         ));
-        assert!(workflow_input_spec(4).is_none());
-        assert!(workflow_input_spec(6).is_none());
-        assert!(workflow_input_spec(7).is_none());
+        assert!(path_has_allowed_extension(
+            Path::new("track.WAV"),
+            title.extensions
+        ));
+        assert!(path_has_allowed_extension(
+            Path::new("cover.JPEG"),
+            cover.extensions
+        ));
+        assert!(path_has_allowed_extension(
+            Path::new("track.wav"),
+            render.extensions
+        ));
+        assert!(path_has_allowed_extension(
+            Path::new("cover.png"),
+            render.extensions
+        ));
         assert!(workflow_input_spec(99).is_none());
 
         let missing = Path::new("/no/such/file.wav");
@@ -4793,6 +5021,9 @@ mod tests {
                 title: "Test",
                 filter: "Audio files",
                 extensions: audio.extensions,
+                minimum_selected_files: 1,
+                text_hint: "",
+                text_required: false,
             }
         )
         .is_err());

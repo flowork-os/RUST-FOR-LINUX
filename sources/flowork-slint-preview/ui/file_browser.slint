@@ -297,6 +297,10 @@ export component FloworkFileBrowser inherits Rectangle {
     in property <string> current-folder-name: "";
     in property <bool> selection-mode: false;
     in property <string> selection-title: "";
+    in property <int> selection-minimum-files: 1;
+    in-out property <string> selection-text;
+    in property <string> selection-text-hint: "";
+    in property <bool> selection-text-required: false;
     in property <[BreadcrumbItem]> breadcrumbs: [];
     in-out property <string> folder-search-query: "";
     in property <string> view-mode: "grid";
@@ -394,6 +398,7 @@ export component FloworkFileBrowser inherits Rectangle {
     callback toggle-hidden();
     callback clear-error();
     callback close-browser();
+    callback minimize-selection();
     callback confirm-selection();
     callback cancel-selection();
 
@@ -545,6 +550,42 @@ export component FloworkFileBrowser inherits Rectangle {
                             spacing: 10px;
                             alignment: end;
 
+                            if root.selection-mode && root.selection-text-hint != "" : Rectangle {
+                                y: (parent.height - 32px) / 2;
+                                width: 250px;
+                                height: 32px;
+                                border-radius: FloworkTheme.radius-chip;
+                                background: FloworkTheme.glass-surface-deep;
+                                border-width: 1px;
+                                border-color: selection-text-input.has-focus
+                                    ? FloworkTheme.accent-primary-alpha-60
+                                    : #ffffff1c;
+
+                                if root.selection-text == "" : Text {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text: root.selection-text-hint;
+                                    color: FloworkTheme.text-muted;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                selection-text-input := TextInput {
+                                    x: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text <=> root.selection-text;
+                                    color: FloworkTheme.text-primary;
+                                    font-size: 12px;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    selection-background-color: FloworkTheme.accent-primary-alpha-27;
+                                    selection-foreground-color: #ffffff;
+                                }
+                            }
+
                             // Inline folder search input matching reference
                             Rectangle {
                                 visible: !root.selection-mode;
@@ -627,15 +668,21 @@ export component FloworkFileBrowser inherits Rectangle {
                             }
 
                             if root.selection-mode : ToolbarChip {
-                                label: "Use selected";
+                                label: root.selected-count == 0 ? "Run" : "Use selected";
                                 active: true;
-                                is-enabled: root.selected-count == 1;
+                                is-enabled: root.selected-count >= root.selection-minimum-files
+                                    && (!root.selection-text-required || root.selection-text != "");
                                 triggered => { root.confirm-selection(); }
                             }
 
                             if root.selection-mode : ToolbarChip {
                                 label: "Cancel";
                                 triggered => { root.cancel-selection(); }
+                            }
+
+                            if root.selection-mode : ToolbarChip {
+                                label: "−";
+                                triggered => { root.minimize-selection(); }
                             }
 
                             ToolbarChip {

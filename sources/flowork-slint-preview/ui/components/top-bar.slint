@@ -131,10 +131,13 @@ export component TopBar inherits Rectangle {
         horizontal-scrollbar-policy: ScrollBarPolicy.as-needed;
         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
         mouse-drag-pan-enabled: true;
-        content-width: running-apps-row.preferred-width;
+        content-width: max(root.width - 330px * root.s, running-apps-row.preferred-width);
         content-height: 38px * root.s;
 
         HorizontalLayout {
+            width: max(parent.width, running-apps-row.preferred-width);
+            alignment: end;
+
             running-apps-row := HorizontalLayout {
                 y: (parent.height - 30px * root.s) / 2;
                 height: 30px * root.s;

@@ -224,10 +224,9 @@ visible scanout, input devices, and VT recovery with the Slint shell have not
 been validated. A successful renderer startup is not proof that the desktop is
 ready for migration; preserve the bounded TTY3 smoke test and recovery checks.
 
-For DRM testing, the compositor overlays a small high-contrast crosshair
-whenever the client has not hidden the cursor, including over client-provided
-cursor surfaces. This diagnostic fallback keeps the pointer visible while
-client cursor rendering is being validated.
+For DRM testing, the compositor overlays a high-contrast arrow pointer whenever
+the client has not hidden the cursor. Client-provided cursor surfaces render
+above this fallback, which is only visible when a client supplies no cursor.
 
 Validated `xdg_toplevel.move` requests move a window while the initiating
 pointer button is held. New toplevels are given an initial size based on the

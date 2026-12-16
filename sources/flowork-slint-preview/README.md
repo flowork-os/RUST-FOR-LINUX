@@ -70,7 +70,8 @@ live pada compositor DRM.
 Shortcut desktop XFCE `Web Browser` diarahkan ke aplikasi default HTTP/HTTPS
 secara langsung, bukan menjalankan `exo-open`; browser Chromium di sesi nested
 mendapat profil privat dan dipaksa memakai Wayland agar tidak meneruskan
-permintaan ke instance host.
+permintaan ke instance host. Launcher juga menonaktifkan Vulkan secara eksplisit
+karena Chromium Wayland pada target ini melaporkan backend tersebut tidak kompatibel.
 Saat File Manager dibuka dari Search maupun jalur lain, fokus keyboard
 dipindahkan ke panel File Manager agar shortcut internal seperti Ctrl+C, Ctrl+X,
 dan Ctrl+V diterima konsisten.
@@ -112,9 +113,15 @@ Tema spatial Slint memakai layer gambar terpisah di `assets/spatial-theme/`.
 `ui/components/spatial-scene.slint` dan `ui/components/menu-tree.slint`
 menambahkan cahaya hover serta animasi buka/tutup menu; delapan item workflow
 menggunakan hitbox klik yang disejajarkan dengan tombolnya dan memanggil handler
-workflow. Track Split meminta file audio melalui picker Slint dan meneruskan
-path sebagai argumen, bukan membuka picker Zenity. Saat menu ditutup, hanya
-tombol hub yang tetap terlihat. SearchBar tema
+workflow. Semua input workflow dipilih di File Browser Slint dan diteruskan
+langsung sebagai argumen CLI: Vocal Master, Stem Split, Suno 59s, Background
+Remove, dan Track Split menerima satu file; Title Generator menerima judul atau
+audio; Suno Cover menerima dua gambar dan judul; 4K Render menerima satu audio
+dan sedikitnya satu gambar. Klik berurutan memilih banyak berkas di mode
+workflow, sedangkan Cancel, tombol tutup, dan Escape membatalkan picker. Saat
+menu ditutup, hanya tombol hub yang tetap terlihat. Tombol minus menyembunyikan
+picker tanpa membatalkan pilihan; ikon Overview pada panel dapat membukanya lagi.
+SearchBar tema
 menerima input dan menampilkan hasil dari launcher aplikasi yang sudah ada. Chat memakai CLI
 Mr. Flow yang terpasang, sedangkan File Manager tetap tersedia di source. Tema
 ini tidak memerlukan webview.
