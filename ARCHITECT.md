@@ -129,7 +129,11 @@ tanpa operasi blocking di UI. Power-off, reboot, suspend, dan logout kini
 dikirim melalui logind; hasilnya dikembalikan ke UI. Proxy/signal layanan lain
 dan integrasi daemon masih belum diimplementasi.
 Kontrol jaringan, audio, dan baterai yang tersedia masih terbatas dan beberapa
-daemon/hardware belum diuji dalam sesi live.
+daemon/hardware belum diuji dalam sesi live. Pembacaan baterai sysfs
+menangani baterai ganda, status, agregasi kapasitas, serta estimasi sisa
+waktu berbasis energy/power bila tersedia; suite fixture status sistem lulus
+29/29. Ini bukan integrasi UPower dan belum diverifikasi pada hardware
+baterai live.
 
 Backend Task Manager di `src/task_manager.rs` menyediakan sampler snapshot
 untuk CPU, memori/swap, disk, network, GPU/hwmon opsional, serta proses.

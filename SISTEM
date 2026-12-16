@@ -113,6 +113,35 @@
 
 ## Selesai — stabil dan sudah dieksekusi
 
+### Battery status sysfs — 20 perilaku terverifikasi
+
+Pembaca status berada di `sources/flowork-slint-preview/src/system_status.rs`.
+Ia menggunakan `/sys/class/power_supply` yang diinjeksi pada tes, dan hasil
+status diteruskan ke label baterai Slint melalui jalur refresh background yang
+sudah ada. Tes `system_status::tests` lulus 30/30, termasuk fixture filesystem.
+Ini tidak menggantikan integrasi UPower atau uji laptop/daemon live.
+
+- [x] Root power-supply dapat diinjeksi agar pembacaan baterai dapat diuji dengan fixture.
+- [x] Hanya perangkat bernama `BAT*` dipertimbangkan sebagai kandidat baterai.
+- [x] Perangkat dengan atribut `type` non-Battery, termasuk AC/Mains, diabaikan.
+- [x] Seluruh perangkat baterai valid diproses, bukan hanya perangkat pertama.
+- [x] Urutan entri power-supply dinormalisasi sebelum pembacaan agar deterministik.
+- [x] Persentase capacity dibaca dan memakai parser clamp yang sudah ada.
+- [x] Energy `energy_now`/`energy_full` menjadi fallback jika capacity hilang atau malformed.
+- [x] Persentase fallback energi dibulatkan ke integer terdekat.
+- [x] Persentase multi-baterai ditimbang berdasarkan total energy-full bila semua counter tersedia.
+- [x] Rata-rata capacity dipakai sebagai fallback ketika data energi agregat tidak lengkap.
+- [x] Nilai persentase hasil agregasi dibatasi maksimum 100%.
+- [x] Status baterai dikenal dinormalisasi untuk Charging, Discharging, Full, dan Not charging.
+- [x] Status tidak dikenal atau hilang ditampilkan sebagai Unknown, bukan nilai palsu.
+- [x] Tidak adanya baterai menghasilkan status unavailable tanpa panic.
+- [x] Error saat membuka direktori power-supply diteruskan ke jalur logging status sistem.
+- [x] Waktu sisa discharging dihitung dari energy-now dan power-now bila tersedia.
+- [x] Estimasi waktu charging-to-full menggunakan selisih energy-full dan energy-now.
+- [x] Counter energy dan power dijumlahkan untuk memperkirakan waktu beberapa baterai.
+- [x] Estimasi disembunyikan bila state bercampur atau counter energi/daya tidak lengkap/valid.
+- [x] Estimasi dibulatkan ke atas ke menit dan diformat sebagai menit/jam yang terbaca.
+
 ### Dependency graph Rust — 3 konfigurasi diverifikasi
 
 `cargo tree --locked -e features` dijalankan pada 2026-12-16. Pemeriksaan ini
@@ -134,7 +163,7 @@ dianggap sebagai bukti integrasi live atau kesiapan rilis.
 
 - [ ] Rootless DRM/KMS, libinput, clipboard, primary selection, layer-shell, screencopy, dan bridge Tokio/zbus sudah memiliki sebagian implementasi; validasi live/perangkat dan gap yang tercantum di checklist tetap terbuka.
 - [ ] Shell dapat membaca/mengatur volume output dan mute melalui `pactl`, serta membaca/toggle radio Wi-Fi melalui `nmcli`; enumerasi/pergantian perangkat, scan/connect, dan update real-time belum lengkap.
-- [ ] Reboot, power-off, suspend, logout dikirim asynchronous ke logind dan baterai dibaca dari sysfs bila tersedia; authorization/aksi live, UPower monitoring, remaining time, lid event, dan `PrepareForSleep` belum lengkap.
+- [ ] Reboot, power-off, suspend, logout dikirim asynchronous ke logind dan baterai dibaca dari sysfs bila tersedia; authorization/aksi live, UPower monitoring, lid event, dan `PrepareForSleep` belum lengkap. Label baterai sysfs kini menyertakan agregasi multi-baterai dan estimasi waktu berbasis energi/daya bila atribut tersedia (lihat bagian selesai); ini bukan implementasi UPower.
 - [ ] Brightness, Bluetooth, notification service, UDisks2 storage actions, Polkit authentication agent, dan native StatusNotifier Watcher/Item belum diimplementasikan.
 - [ ] NetworkManager, UPower, UDisks2, dan Polkit tercatat aktif pada host pemeriksaan; Bluetooth, PipeWire, PipeWire-Pulse, dan WirePlumber tidak aktif. Sesi Wayland live tidak tersedia pada pemeriksaan tersebut.
 - [ ] ISO belum siap: requirement dan integrasi hardware/daemon masih belum lengkap.
