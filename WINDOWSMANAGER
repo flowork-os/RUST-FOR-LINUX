@@ -56,16 +56,10 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 ## Phase 3 — File manager native Slint
 
 - [ ] Implementasikan `src/apps/file_manager.rs`.
-- [x] Resolve direktori Home, Desktop, Documents, Downloads, Pictures, Videos, Music dari XDG `user-dirs.dirs` dengan ekspansi `$HOME` tervalidasi dan fallback direktori Home; parser memiliki unit test.
-- [ ] Buat listing direktori (nama, ukuran, tanggal modifikasi, tipe) dan navigasi breadcrumb/path.
-- [ ] Implementasikan copy, cut, paste, rename, dan create folder.
-- [ ] Implementasikan safe delete ke FreeDesktop Trash (`~/.local/share/Trash`) menggunakan crate `trash`.
-- [x] Pantau direktori aktif dengan `notify` (non-recursive); unit test memverifikasi filesystem event dan event menandai listing untuk refresh.
 - [ ] Verifikasi auto-refresh UI dan perpindahan direktori watcher dalam sesi shell/Wayland.
-- [ ] Deteksi MIME dengan `mime_guess`/`xdg-mime` dan buka file memakai aplikasi Wayland default.
 - [ ] Buat thumbnail secara asynchronous dan cache di `~/.cache/thumbnails`.
 - [ ] Integrasikan UDisks2 via `zbus` untuk daftar, mount, unmount, dan safe eject USB/external drive.
-- [ ] Uji operasi file dan integrasi storage pada sesi Wayland.
+- [ ] Verifikasi operasi file, Trash, pembukaan aplikasi default, dan storage pada sesi Wayland.
 
 ## Phase 4 — Task manager / system monitor native Slint
 
@@ -94,5 +88,19 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Selesai — stabil dan sudah dieksekusi
 
+### File manager — 10 butir diverifikasi
+
+- [x] Listing file manager menyediakan nama, ukuran, waktu modifikasi, klasifikasi dan MIME (via `mime_guess`); tes memeriksa metadata direktori/file dan hasil MIME.
+- [x] Breadcrumb menghasilkan label/path navigasi dan memadatkan path panjang tanpa merusak target direktori; tes memeriksa keduanya.
+- [x] File copy mempertahankan sumber dan tidak menimpa tujuan yang sudah ada; tes copy/conflict lulus.
+- [x] File cut/paste memindahkan sumber ke tujuan dan menghapus sumber sesudah berhasil; tes memeriksa konten serta kedua path.
+- [x] Paste menangani conflict dengan Ask/KeepBoth/Overwrite; tes memastikan Ask dan KeepBoth tidak merusak file awal serta Overwrite hanya berjalan dengan kebijakan eksplisit.
+- [x] Rename menolak tujuan yang sudah ada; tes operasi file memeriksa rename sukses dan collision.
+- [x] Create folder menolak nama duplikat dan path traversal; tes operasi file memeriksa kedua kasus.
+- [x] Pemindahan ke Trash memvalidasi path dan memanggil `gio trash --` melalui argv langsung; tes memakai executable tiruan untuk membuktikan nama ber-spasi/karakter shell tidak diinterpolasi. Trash D-Bus/client live masih menunggu validasi Wayland.
+- [x] Launcher default file memakai `xdg-open` dengan path sebagai satu argumen langsung, tanpa shell; tes memeriksa binary dan batas argumen. Asosiasi desktop aktual belum diuji live.
+- [x] MIME file manager ditebak melalui `mime_guess`, dan direktori dilabeli `inode/directory`; tes memeriksa MIME text dan folder.
+- [x] Resolver Home/Desktop/Documents/Downloads/Pictures/Videos/Music membaca XDG `user-dirs.dirs`, memvalidasi ekspansi `$HOME`, dan fallback ke direktori Home; unit test lulus.
+- [x] Watcher `notify` non-recursive menerima filesystem event dan menandai listing untuk refresh; auto-refresh UI/perpindahan direktori di sesi Wayland masih tertunda.
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`; overlay Slint menampilkan jendela yang dipilih. `cargo check --locked --features drm` lulus dan tes DRM lulus 25/25, termasuk uji unit siklus indeks maju/mundur dan encoding state foreign-toplevel. Uji input keyboard serta sesi Wayland/DRM live masih tertunda.
 - [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.

@@ -690,6 +690,11 @@ mod tests {
             } else {
                 "File".into()
             },
+            mime_type: if is_dir {
+                "inode/directory".into()
+            } else {
+                "application/octet-stream".into()
+            },
             icon_kind: if is_dir {
                 "folder".into()
             } else {

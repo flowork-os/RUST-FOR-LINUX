@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Local};
+use mime_guess::MimeGuess;
 
 const MAX_PREVIEW_BYTES: usize = 16 * 1024;
 const MAX_PREVIEW_LINES: usize = 70;
@@ -98,6 +99,7 @@ pub struct FsEntry {
     pub size_display: String,
     pub child_count: Option<usize>,
     pub type_label: String,
+    pub mime_type: String,
     pub icon_kind: String,
     pub spatial_group: String,
     pub modified_epoch: i64,
@@ -639,6 +641,14 @@ pub fn list_directory_filtered(
             is_archive,
             is_slint,
         ) = classify_entry(&path, is_dir, is_symlink);
+        let mime_type = if is_dir {
+            "inode/directory".to_string()
+        } else {
+            MimeGuess::from_path(&path)
+                .first_or_octet_stream()
+                .essence_str()
+                .to_string()
+        };
 
         let modified_time = effective_meta.modified().ok();
         let modified_epoch = modified_time
@@ -659,6 +669,7 @@ pub fn list_directory_filtered(
             size_display,
             child_count,
             type_label,
+            mime_type,
             icon_kind,
             spatial_group,
             modified_epoch,
@@ -995,6 +1006,14 @@ pub fn paste_entries(
 
 /// Moves one or more paths to the desktop Trash using `gio trash` (direct invocation, no shell).
 pub fn move_to_trash(paths: &[PathBuf], caps: &ToolCapabilities) -> Result<usize, String> {
+    move_to_trash_with_program(paths, caps, OsStr::new("gio"))
+}
+
+fn move_to_trash_with_program(
+    paths: &[PathBuf],
+    caps: &ToolCapabilities,
+    program: &OsStr,
+) -> Result<usize, String> {
     if paths.is_empty() {
         return Err("No items selected.".to_string());
     }
@@ -1010,7 +1029,7 @@ pub fn move_to_trash(paths: &[PathBuf], caps: &ToolCapabilities) -> Result<usize
         validated.push(validate_entry_path_no_follow(p)?);
     }
 
-    let mut cmd = Command::new("gio");
+    let mut cmd = Command::new(program);
     cmd.arg("trash").arg("--");
     for p in &validated {
         cmd.arg(p);
@@ -1432,11 +1451,7 @@ pub fn open_with_default_app(path: &Path, caps: &ToolCapabilities) -> Result<Str
     if !caps.xdg_open_available {
         return Err("Default app opener ('xdg-open') not found on this host.".to_string());
     }
-    Command::new("xdg-open")
-        .arg(&validated)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+    default_app_command(OsStr::new("xdg-open"), &validated)
         .spawn()
         .map_err(|err| format!("Failed to open '{}': {}", validated.display(), err))?;
     Ok(format!(
@@ -1446,6 +1461,16 @@ pub fn open_with_default_app(path: &Path, caps: &ToolCapabilities) -> Result<Str
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| validated.display().to_string())
     ))
+}
+
+fn default_app_command(program: &OsStr, path: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
 }
 
 pub fn open_with_program(path: &Path, program: &str) -> Result<String, String> {
@@ -2168,6 +2193,7 @@ mod tests {
         fs::write(&destination, b"keep").unwrap();
 
         assert!(copy_recursively_no_follow(&source, &destination).is_err());
+        assert!(source.exists());
         assert_eq!(fs::read(destination).unwrap(), b"keep");
 
         fs::remove_dir_all(&root).unwrap();
@@ -2178,8 +2204,8 @@ mod tests {
         let root = make_temp_sandbox("list_sort");
         fs::create_dir(root.join("components")).unwrap();
         fs::write(root.join(".secret"), b"hidden").unwrap();
-        fs::write(root.join("b.rs"), b"fn main() {}").unwrap();
-        fs::write(root.join("a.slint"), b"export component X {}").unwrap();
+        fs::write(root.join("b.rs"), b"fn main() {}\n").unwrap();
+        fs::write(root.join("a.txt"), b"export component X {}").unwrap();
 
         let empty_tags = BTreeMap::new();
         let (_, visible) =
@@ -2187,8 +2213,18 @@ mod tests {
                 .expect("list ok");
         assert_eq!(visible.len(), 3);
         assert!(visible[0].is_dir);
-        assert_eq!(visible[1].name, "a.slint");
+        assert_eq!(visible[0].mime_type, "inode/directory");
+        assert_eq!(visible[1].name, "a.txt");
+        assert_eq!(visible[1].mime_type, "text/plain");
+        assert!(visible[1].modified_epoch > 0);
         assert_eq!(visible[2].name, "b.rs");
+        assert_eq!(visible[2].size_bytes, b"fn main() {}\n".len() as u64);
+        assert_eq!(
+            visible[2].mime_type,
+            MimeGuess::from_path("b.rs")
+                .first_or_octet_stream()
+                .essence_str()
+        );
 
         let (_, with_hidden) =
             list_directory_filtered(&root, "", true, SortField::Name, true, None, &empty_tags)
@@ -2196,6 +2232,33 @@ mod tests {
         assert_eq!(with_hidden.len(), 4);
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn breadcrumbs_preserve_navigation_paths_and_compact_long_paths() {
+        let short = build_breadcrumbs(Path::new("/home/test-user/Documents"));
+        assert_eq!(
+            short
+                .iter()
+                .map(|part| part.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["/", "home", "test-user", "Documents"]
+        );
+        assert_eq!(short[2].path, PathBuf::from("/home/test-user"));
+
+        let long = build_breadcrumbs(Path::new(
+            "/home/test-user/Workspace/project/sources/ui/components",
+        ));
+        assert_eq!(long.len(), 5);
+        assert_eq!(long[0].path, PathBuf::from("/"));
+        assert_eq!(
+            long[1].path,
+            PathBuf::from("/home/test-user/Workspace/project")
+        );
+        assert_eq!(
+            long.last().unwrap().path,
+            PathBuf::from("/home/test-user/Workspace/project/sources/ui/components")
+        );
     }
 
     #[test]
@@ -2266,6 +2329,7 @@ mod tests {
                 assert_eq!(paths.len(), 1);
                 assert_ne!(paths[0], dest_dir.join("main.slint"));
                 assert_eq!(fs::read(&paths[0]).unwrap(), b"new content");
+                assert!(src.exists());
             }
             _ => panic!("expected Completed"),
         }
@@ -2283,6 +2347,74 @@ mod tests {
         );
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn cut_paste_moves_files_and_removes_the_source() {
+        let root = make_temp_sandbox("cut_paste");
+        let source_dir = root.join("source");
+        let target_dir = root.join("target");
+        fs::create_dir(&source_dir).unwrap();
+        fs::create_dir(&target_dir).unwrap();
+        let source = source_dir.join("move me.txt");
+        fs::write(&source, b"move content").unwrap();
+
+        let outcome = paste_entries(
+            &ClipboardPayload {
+                source_paths: vec![source.clone()],
+                mode: ClipboardMode::Cut,
+            },
+            &target_dir,
+            ConflictPolicy::Ask,
+        )
+        .expect("cut paste should succeed");
+
+        assert_eq!(
+            outcome,
+            PasteOutcome::Completed(vec![target_dir.join("move me.txt")])
+        );
+        assert!(!source.exists());
+        assert_eq!(
+            fs::read(target_dir.join("move me.txt")).unwrap(),
+            b"move content"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trash_uses_direct_gio_arguments_without_shell_interpolation() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = make_temp_sandbox("gio_trash");
+        let fake_gio = root.join("gio");
+        let target = root.join("odd name; touch should-not-exist.txt");
+        fs::write(&target, b"trash me").unwrap();
+        fs::write(&fake_gio, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        let mut permissions = fs::metadata(&fake_gio).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&fake_gio, permissions).unwrap();
+        let mut caps = archive_test_caps();
+        caps.gio_available = true;
+
+        assert_eq!(
+            move_to_trash_with_program(&[target.clone()], &caps, fake_gio.as_os_str()).unwrap(),
+            1
+        );
+        assert!(target.exists());
+        assert!(!root.join("should-not-exist.txt").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn default_app_command_passes_path_as_a_single_argument() {
+        let path = Path::new("/tmp/a file; not-a-command.txt");
+        let command = default_app_command(OsStr::new("xdg-open"), path);
+        assert_eq!(command.get_program(), OsStr::new("xdg-open"));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            vec![path.as_os_str()]
+        );
     }
 
     #[test]
