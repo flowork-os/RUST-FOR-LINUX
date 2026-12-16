@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+root_uuid="$(findmnt --noheadings --output UUID --target /)"
+boot_uuid="$(findmnt --noheadings --output UUID --target /boot)"
+
+if [ -z "$root_uuid" ] || [ -z "$boot_uuid" ]; then
+    echo "Flowork desktop GRUB entries skipped: cannot determine root or boot UUID." >&2
+    exit 0
+fi
+
+if [ ! -e /boot/vmlinuz ] || [ ! -e /boot/initrd.img ]; then
+    echo "Flowork desktop GRUB entries skipped: /boot kernel symlinks are missing." >&2
+    exit 0
+fi
+
+if [ "$root_uuid" = "$boot_uuid" ]; then
+    grub_boot_prefix="/boot"
+else
+    grub_boot_prefix=""
+fi
+
+cat <<EOF
+menuentry 'Flowork OS - Desktop (TTY7)' --class flowork --class gnu-linux --class gnu --class os \$menuentry_id_option 'flowork-desktop-tty7' {
+    search --no-floppy --fs-uuid --set=root $boot_uuid
+    linux ${grub_boot_prefix}/vmlinuz root=UUID=$root_uuid ro quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 vt.handoff=7
+    initrd ${grub_boot_prefix}/initrd.img
+}
+menuentry 'Flowork OS - Smithay Desktop (TTY1)' --class flowork --class gnu-linux --class gnu --class os \$menuentry_id_option 'flowork-smithay-tty1' {
+    search --no-floppy --fs-uuid --set=root $boot_uuid
+    linux ${grub_boot_prefix}/vmlinuz root=UUID=$root_uuid ro loglevel=4 systemd.show_status=1 systemd.log_level=info systemd.log_target=console rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty1 systemd.unit=multi-user.target flowork.session=smithay-tty1
+    initrd ${grub_boot_prefix}/initrd.img
+}
+menuentry 'Flowork OS - Smithay Desktop (TTY3)' --class flowork --class gnu-linux --class gnu --class os \$menuentry_id_option 'flowork-smithay-tty3' {
+    search --no-floppy --fs-uuid --set=root $boot_uuid
+    linux ${grub_boot_prefix}/vmlinuz root=UUID=$root_uuid ro loglevel=4 systemd.show_status=1 systemd.log_level=info systemd.log_target=console rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
+    initrd ${grub_boot_prefix}/initrd.img
+}
+EOF

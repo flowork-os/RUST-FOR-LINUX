@@ -10,7 +10,13 @@ code="${FLOWORK_CODE_EXECUTABLE:-/usr/bin/code}"
 mrflow="${FLOWORK_MRFLOW_EXECUTABLE:-/usr/local/bin/mrflow}"
 connector="${FLOWORK_CONNECTOR_EXECUTABLE:-/usr/local/bin/mrflow-router}"
 terminal="${FLOWORK_TERMINAL_EXECUTABLE:-/usr/bin/alacritty}"
-chrome_profile="${FLOWORK_CHROME_PROFILE_DIR:-$profile_root/chrome}"
+if [ -n "${FLOWORK_CHROME_PROFILE_DIR:-}" ]; then
+    chrome_profile="$FLOWORK_CHROME_PROFILE_DIR"
+elif [ -n "${FLOWORK_NATIVE_PROFILE_ROOT:-}" ]; then
+    chrome_profile="$profile_root/chrome"
+else
+    chrome_profile="$HOME/.local/share/flowork/tty3-chrome-profile"
+fi
 code_profile="$profile_root/code"
 dashboard_url="http://127.0.0.1:20128/dashboard"
 app_pids=""
@@ -120,8 +126,7 @@ start_app "Chrome with the 9Router dashboard" "$chrome" \
 start_app "VS Code" "$code" \
     --ozone-platform=wayland \
     "--user-data-dir=$code_profile" \
-    --new-window \
-    "$HOME/flowork-rust-workspace" || exit 1
+    --new-window || exit 1
 start_app "MrFlow" "$terminal" \
     --class mrflow-agent,mrflow-agent \
     --hold \

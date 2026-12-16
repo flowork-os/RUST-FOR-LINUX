@@ -62,7 +62,6 @@ class NativeAppStartupTests(unittest.TestCase):
                     "DISPLAY": ":7",
                     "XAUTHORITY": str(root / ".Xauthority"),
                     "PATH": f"{fake_bin}:/usr/bin:/bin",
-                    "FLOWORK_NATIVE_PROFILE_ROOT": str(root / "profiles"),
                     "FLOWORK_NATIVE_APP_LOG": str(root / "native-apps.log"),
                     "FLOWORK_TEST_SERVICES": str(service_log),
                 }
@@ -121,7 +120,14 @@ class NativeAppStartupTests(unittest.TestCase):
                     "--disable-features=Vulkan,VulkanFromANGLE",
                     launched["chrome"]["argv"],
                 )
-                self.assertIn(str(root / "flowork-rust-workspace"), launched["code"]["argv"])
+                self.assertIn(
+                    f"--user-data-dir={root}/.local/share/flowork/tty3-chrome-profile",
+                    launched["chrome"]["argv"],
+                )
+                self.assertIn("--new-window", launched["code"]["argv"])
+                self.assertNotIn(
+                    str(root / "flowork-rust-workspace"), launched["code"]["argv"]
+                )
                 terminal_args = (root / "terminal.args").read_text(encoding="utf-8").split()
                 self.assertIn("-e", terminal_args)
                 self.assertEqual(terminal_args[-1], str(app_paths["mrflow"]))

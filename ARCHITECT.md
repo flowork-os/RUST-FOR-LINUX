@@ -322,6 +322,10 @@ preflight berhenti pada shortcut file manager yang executable tujuannya tidak
 tersedia. Perbaiki prasyarat tersebut secara terpisah sebelum mengklaim ISO
 berhasil dibangun.
 
+Tema sesi TTY3 adalah palette dan artwork native Slint Flowork-Spatial. Builder
+tidak menyinkronkan konfigurasi GTK/XFCE/Plank/Nemo atau `.themes` milik host;
+tema GTK Flowork lama dan aset WhiteSur dikecualikan dari filesystem ISO.
+
 `/home/mrflow/Downloads/burn-and-release-flowork-iso.sh` adalah wrapper rilis
 yang dapat menulis ke perangkat disk. Jangan gunakan wrapper tersebut untuk
 memvalidasi dokumentasi atau sebagai pengganti preflight builder.

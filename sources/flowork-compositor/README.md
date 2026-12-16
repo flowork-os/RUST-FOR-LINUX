@@ -136,29 +136,31 @@ that does not establish ownership during the earlier TTY3 test. Verify actual
 modesetting/visual scanout in a bounded TTY3 run; record a fatal modeset error
 if one occurs.
 
-### Persistent tty1 login session
+### Persistent tty1/tty3 login session
 
-The system starts an autologin shell on `tty1`. The user's login profile starts
-`flowork-session.sh`, which runs:
+The boot menu provides separate Smithay desktop entries for `tty1` and `tty3`.
+The selected entry activates its matching autologin getty, and the login
+profile starts `flowork-session.sh`, which runs:
 
 ```sh
 flowork-compositor --backend drm --session
 ```
 
 Unlike the bounded test mode, this has no runtime limit. It is accepted only
-from the active local logind user session attached to `/dev/tty1`; it verifies
-the terminal, session leader, seat, and active VT before opening DRM. It
-rejects root, terminal-emulator launches, inactive sessions, and systemd
-services. SIGINT and SIGTERM trigger compositor and shell cleanup. The session
-launches the installed Slint shell as its Wayland desktop; it does not start
-or depend on another compositor.
+from the active local logind user session attached to the selected `/dev/tty1`
+or `/dev/tty3`; it verifies the terminal, session leader, seat, and active VT
+before opening DRM. It rejects root, terminal-emulator launches, inactive
+sessions, unsupported VTs, and systemd services. SIGINT and SIGTERM trigger
+compositor and shell cleanup. The session launches the installed Slint shell
+as its Wayland desktop; it does not start or depend on another compositor.
 
-The session supervisor itself is restricted to the direct tty1 login and waits
-while tty1 is inactive before retrying the compositor. Switching to another VT
-therefore cannot cause a rapid DRM restart loop or repeated VT-mismatch errors.
+The session supervisor itself is restricted to the selected direct TTY login
+and waits while that VT is inactive before retrying the compositor. Switching
+to another VT therefore cannot cause a rapid DRM restart loop or repeated
+VT-mismatch errors.
 Do not start this compositor through the legacy X11
 `flowork-compositor.service`; that service has no controlling TTY and is not
-the Smithay tty1 session.
+the Smithay TTY1/TTY3 session.
 
 Input defaults can be set in the environment of the compositor session. XKB
 layout and keyboard repeat are applied when the seat is created. Touchpad and
@@ -294,7 +296,7 @@ validated pointer grabs. Wayland popups are constrained below the panel. In nest
 the Slint app manages windows through
 the Flowork compositor IPC; confirmed restart and shutdown actions apply to
 the host, while Log Out cleanly ends the Flowork compositor and Slint desktop
-session and returns to the tty1 login shell. The compositor
+session and returns to the selected TTY login shell. The compositor
 creates a private Unix socket in `XDG_RUNTIME_DIR` (mode `0600`) and
 passes its path as
 `FLOWORK_NESTED_IPC_SOCKET`. The newline-delimited protocol accepts `list`, `focus<TAB><window-id>`,

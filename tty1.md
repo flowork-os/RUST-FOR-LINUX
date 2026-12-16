@@ -1,20 +1,38 @@
-# Masuk ke desktop TTY1 dengan autologin
+# Memilih desktop Flowork saat boot
 
-Dokumen ini menjelaskan cara berpindah dari desktop TTY7 ke Flowork di TTY1
-tanpa memasukkan kata sandi, serta cara kembali ke TTY7 otomatis setelah lima
-menit. Autologin harus sudah dikonfigurasi oleh sistem; panduan ini tidak
-mengubah pengaturan login, meminta kata sandi, atau menyimpan kredensial.
+Saat restart, menu GRUB pada sistem pengembangan menyediakan desktop Smithay/
+Slint di TTY1 atau TTY3. Pilih entri yang diinginkan dengan tombol panah, lalu
+tekan **Enter**. Pengaturan ISO berbeda dari host pengembangan.
 
-## Perpindahan langsung
+ISO installer hanya menyediakan desktop Smithay pada **TTY3** dan
+menjadikannya pilihan default; ISO tidak menyediakan desktop Smithay pada TTY1.
 
-1. Dari desktop, tekan **Ctrl+Alt+F1**.
-2. Pada sistem yang sudah dikonfigurasi, `getty@tty1` melakukan autologin untuk
-   pengguna lokal. Profil login menjalankan `flowork-session.sh`, yang
-   menyalakan compositor Smithay/DRM dan desktop Slint native Wayland.
-3. Untuk kembali ke desktop cadangan, tekan **Ctrl+Alt+F7**.
+## Memilih TTY1 atau TTY3
 
-Sesi desktop TTY1 adalah sesi persisten; perpindahan VT tidak mematikannya.
-Untuk kembali, tekan Ctrl+Alt+F1 lagi.
+1. Restart komputer.
+2. Pada menu GRUB, pilih **Flowork OS - Smithay Desktop (TTY1)** atau
+   **Flowork OS - Smithay Desktop (TTY3)**.
+3. Sistem melakukan autologin lokal, berpindah ke TTY pilihan, lalu menjalankan
+   compositor Smithay/DRM dan desktop Slint native Wayland.
+
+   Pada ISO installer, pilih **Flowork OS - Smithay Desktop (TTY3)** (pilihan
+   default). Entri TTY1 hanya berlaku untuk host pengembangan, bukan ISO.
+
+Kembali ke desktop TTY7 dengan **Ctrl+Alt+F7**. Chrome memakai profil yang
+sama pada kedua pilihan Smithay, yaitu
+`~/.local/share/flowork/tty3-chrome-profile`. Profil tersebut berada di
+direktori pengguna dan tidak dibersihkan saat reboot. Jangan jalankan dua
+Chrome bersamaan dengan direktori profil yang sama.
+
+Jika menu GRUB tidak terlihat, tekan **Esc** (UEFI) atau tahan **Shift**
+(BIOS) segera setelah firmware selesai. Menu memiliki timeout singkat; entri
+desktop TTY7 tetap tersedia.
+
+## Berpindah virtual terminal
+
+Setelah desktop aktif, gunakan **Ctrl+Alt+F1**, **Ctrl+Alt+F3**, atau
+**Ctrl+Alt+F7** untuk memilih virtual terminal. Sesi Smithay yang dipilih saat
+boot tetap berjalan ketika berpindah VT.
 
 ## Membuka TTY1 selama lima menit lalu kembali otomatis
 

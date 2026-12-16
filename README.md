@@ -21,11 +21,14 @@ CLI, Connector, 9Router, and Alacritty.
 - `sources/flowork-runtime/` — restored from a GitHub Release asset so large
   prebuilt runtime files do not bloat Git history.
 - `test-drm-tty1.py` — bounded live DRM test for TTY1.
-- `tty1.md` — autologin, safe TTY1 switching, and five-minute return tutorial.
+- `tty1.md` — boot-time desktop selection (TTY1/TTY3/TTY7), Chrome profile
+  persistence, autologin, and safe TTY switching.
 - `test-evidence/` — test logs; the ISO build does not copy this directory.
 
 See [ARCHITECT.md](./ARCHITECT.md) for the architecture specification and
-the recorded TTY1 test procedure. See [tty1.md](./tty1.md) for the autologin
+the recorded TTY1 test procedure. At reboot, the GRUB menu lets you choose the
+Smithay desktop on TTY1 or TTY3, or the regular desktop on TTY7. See
+[tty1.md](./tty1.md) for boot selection, persistent Chrome profile, autologin,
 and timed TTY-switch instructions.
 
 ## Runtime assets and workspace upload
@@ -89,9 +92,25 @@ inserted into each ISO filesystem at:
 
 The builder checks the generated SquashFS to verify both files match their
 sources. It stages only the seven approved application launchers in the live
-user profile and application menu; other desktop-entry shortcuts are excluded.
-The ISO is still assembled from a host root filesystem snapshot, so this
-allowlist does not uninstall unrelated host packages or their binaries.
+user profile and application menu: Chrome, Visual Studio Code, MrFlow, MrFlow
+CLI, Connector, 9Router, and Alacritty. The Slint desktop exposes exactly eight
+workflow actions: Vocal, Stem Split, Suno 5s, Title Gen, BG Remove, YT Cover,
+4K Render, and Track Split.
+
+The ISO Smithay desktop defaults to **TTY3 only**; it has no Smithay TTY1 boot
+entry. The builder still snapshots the host root filesystem, however, so the
+seven-launcher allowlist does not remove unrelated installed packages or
+binaries. Host `/var/log` contents are excluded. The previous 13 GB image
+contained Cargo debug build caches (over 29 GB before compression); the builder
+now excludes those caches while retaining the compositor and Slint release
+binaries. Rebuild and measure before treating the new size as final. Host
+workspace contents, Chrome profiles, and common credential directories are
+excluded.
+The desktop theme comes from the Slint Flowork-Spatial palette and artwork
+compiled with the TTY3 shell. Legacy GTK/XFCE/Plank/Nemo theme settings and
+host `.themes` directories are no longer synchronized; legacy Flowork GTK
+themes and WhiteSur theme assets are excluded from the image.
+Pre-build cache cleanup is opt-in via `FLOWORK_ISO_RUN_PREBUILD_CLEAN=1`.
 A builder package also carries the documentation files as fallback inputs when
 the original workspace path is unavailable.
 The Slint launcher gives nested clients only the private Wayland display,

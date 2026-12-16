@@ -8,17 +8,24 @@ compositor=/opt/floworkos/engine/flowork-compositor/flowork-compositor
 app_launcher=/opt/floworkos/engine/flowork-compositor/flowork-native-apps.sh
 shell=/opt/floworkos/engine/flowork-slint-preview/target/release/flowork-slint-preview
 
-console_device="$(tty 2>/dev/null || true)"
-case "$console_device" in
-    /dev/tty1) ;;
+session_vt="${FLOWORK_SESSION_TTY:-}"
+case "$session_vt" in
+    1|3) ;;
     *)
-        echo "Flowork persistent DRM session must run directly from tty1 (got: ${console_device:-no TTY})." >&2
+        echo "Flowork persistent DRM session requires FLOWORK_SESSION_TTY=1 or 3." >&2
         exit 1
         ;;
 esac
 
-if [ "${XDG_VTNR:-}" != 1 ] || [ "${XDG_SESSION_TYPE:-}" != tty ]; then
-    echo "Flowork persistent DRM session requires the tty1 login environment." >&2
+session_tty="tty$session_vt"
+console_device="$(tty 2>/dev/null || true)"
+if [ "$console_device" != "/dev/$session_tty" ]; then
+    echo "Flowork persistent DRM session must run directly from /dev/$session_tty (got: ${console_device:-no TTY})." >&2
+    exit 1
+fi
+
+if [ "${XDG_VTNR:-}" != "$session_vt" ] || [ "${XDG_SESSION_TYPE:-}" != tty ]; then
+    echo "Flowork persistent DRM session requires the $session_tty login environment." >&2
     exit 1
 fi
 
@@ -79,7 +86,7 @@ while true; do
         exit 0
     fi
 
-    while [ "$(cat /sys/class/tty/tty0/active 2>/dev/null || true)" != tty1 ]; do
+    while [ "$(cat /sys/class/tty/tty0/active 2>/dev/null || true)" != "$session_tty" ]; do
         if [ -f "$stop_marker" ]; then
             rm -f "$stop_marker"
             exit 0
@@ -91,7 +98,7 @@ while true; do
     cleanup_stale_sockets
 
     status=0
-    "$compositor" --backend drm --session &
+    XDG_VTNR="$session_vt" "$compositor" --backend drm --session &
     compositor_pid=$!
     "$app_launcher" "$compositor_pid" &
     app_launcher_pid=$!

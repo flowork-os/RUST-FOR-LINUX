@@ -1,0 +1,12 @@
+[Unit]
+Description=Activate the Smithay session virtual terminal (TTY1)
+ConditionKernelCommandLine=flowork.session=smithay-tty1
+After=local-fs.target
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chvt 1
+
+[Install]
+WantedBy=multi-user.target

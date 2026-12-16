@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "tag": "runtime-assets-bb545cb84e66e456",
-  "sha256": "bb545cb84e66e45611f4f192862cb535836d283282bf78925b4166045cb42a7a",
+  "tag": "runtime-assets-832d5777b08eabbb",
+  "sha256": "832d5777b08eabbbaa1d4e07322de22fb19fb770702f1ce4e6f54cc5b57057ec",
   "asset": "flowork-runtime.tar.zst",
   "checksum": "flowork-runtime.tar.zst.sha256"
 }

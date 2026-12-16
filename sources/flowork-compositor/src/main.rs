@@ -214,6 +214,15 @@ fn is_expected_bounded_test_terminal(terminal_name: &str, active_terminal: &str)
 }
 
 #[cfg(feature = "drm")]
+fn persistent_session_terminal(vt_number: &str) -> Option<&'static str> {
+    match vt_number {
+        "1" => Some("tty1"),
+        "3" => Some("tty3"),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "drm")]
 fn process_matches_login_session(
     session_type: &str,
     process_session: u32,
@@ -380,15 +389,17 @@ fn require_dedicated_tty(mode: DrmLaunchMode) -> Result<(), Box<dyn Error>> {
             }
         }
         DrmLaunchMode::LoginSession => {
-            const SESSION_TTY: &str = "tty1";
+            let session_vt = std::env::var("XDG_VTNR")?;
+            let session_tty = persistent_session_terminal(&session_vt)
+                .ok_or("Persistent DRM mode only supports tty1 or tty3.")?;
             let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
-            if std::env::var("XDG_VTNR").as_deref() != Ok("1")
-                || !matches!(session_type.as_str(), "tty" | "wayland")
-                || active_terminal.trim() != SESSION_TTY
+            if !matches!(session_type.as_str(), "tty" | "wayland")
+                || active_terminal.trim() != session_tty
             {
-                return Err(
-                    "Persistent DRM mode requires the active local login session on tty1.".into(),
-                );
+                return Err(format!(
+                    "Persistent DRM mode requires the active local login session on {session_tty}."
+                )
+                .into());
             }
 
             let terminal = fs::read_link("/proc/self/fd/0")?;
@@ -396,11 +407,11 @@ fn require_dedicated_tty(mode: DrmLaunchMode) -> Result<(), Box<dyn Error>> {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .ok_or("Could not identify the login terminal attached to stdin.")?;
-            if terminal_name != SESSION_TTY || !io::stdin().is_terminal() {
-                return Err(
-                    "Persistent DRM mode must be launched directly by the tty1 login session."
-                        .into(),
-                );
+            if terminal_name != session_tty || !io::stdin().is_terminal() {
+                return Err(format!(
+                    "Persistent DRM mode must be launched directly by the {session_tty} login session."
+                )
+                .into());
             }
 
             let process_stat = fs::read_to_string("/proc/self/stat")?;
@@ -453,8 +464,8 @@ fn require_dedicated_tty(mode: DrmLaunchMode) -> Result<(), Box<dyn Error>> {
                     smithay::reexports::rustix::process::geteuid().as_raw()
                 ),
                 "Seat=seat0".to_owned(),
-                "VTNr=1".to_owned(),
-                "TTY=tty1".to_owned(),
+                format!("VTNr={session_vt}"),
+                format!("TTY={session_tty}"),
                 format!("Type={session_type}"),
                 "Class=user".to_owned(),
                 "Remote=no".to_owned(),
@@ -464,9 +475,10 @@ fn require_dedicated_tty(mode: DrmLaunchMode) -> Result<(), Box<dyn Error>> {
                 .iter()
                 .any(|property| !properties.lines().any(|line| line == property))
             {
-                return Err(
-                    "Persistent DRM mode requires the active local user login on tty1.".into(),
-                );
+                return Err(format!(
+                    "Persistent DRM mode requires the active local user login on {session_tty}."
+                )
+                .into());
             }
         }
     }
@@ -4712,7 +4724,10 @@ fn run_drm(timeout: Option<Duration>, launch_mode: DrmLaunchMode) -> Result<(), 
             "DRM Wayland socket ready: {socket_name}. Test run is bounded to {} seconds.",
             timeout.as_secs()
         ),
-        None => info!("Persistent DRM Wayland session ready on tty1: {socket_name}."),
+        None => info!(
+            "Persistent DRM Wayland session ready on tty{}: {socket_name}.",
+            std::env::var("XDG_VTNR").unwrap_or_else(|_| "?".into())
+        ),
     }
     let started = Instant::now();
     let run_result = (|| -> Result<(), Box<dyn Error>> {
@@ -4893,7 +4908,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "disabled"
             };
             println!(
-                "Usage: flowork-compositor [--backend winit]\n       flowork-compositor --backend drm --timeout-seconds <1-{MAX_DRM_TIMEOUT_SECONDS}>\n       flowork-compositor --backend drm --session\n\nThe nested Winit backend is a development feature. Enable it with --features nested-winit. Bounded DRM tests require an interactive active tty1 or tty3; persistent DRM sessions require the direct local login on tty1.\nCompiled DRM backend: {drm_support}\nNested Winit backend: {nested_winit_support}"
+                "Usage: flowork-compositor [--backend winit]\n       flowork-compositor --backend drm --timeout-seconds <1-{MAX_DRM_TIMEOUT_SECONDS}>\n       flowork-compositor --backend drm --session\n\nThe nested Winit backend is a development feature. Enable it with --features nested-winit. Bounded DRM tests require an interactive active tty1 or tty3; persistent DRM sessions require the direct local login on tty1 or tty3.\nCompiled DRM backend: {drm_support}\nNested Winit backend: {nested_winit_support}"
             );
             Ok(())
         }
@@ -4941,6 +4956,14 @@ mod tests {
         assert!(is_expected_bounded_test_terminal("tty3", "tty3\n"));
         assert!(!is_expected_bounded_test_terminal("tty2", "tty2\n"));
         assert!(!is_expected_bounded_test_terminal("tty1", "tty7\n"));
+    }
+
+    #[test]
+    fn persistent_drm_session_supports_only_tty1_and_tty3() {
+        assert_eq!(persistent_session_terminal("1"), Some("tty1"));
+        assert_eq!(persistent_session_terminal("3"), Some("tty3"));
+        assert_eq!(persistent_session_terminal("2"), None);
+        assert_eq!(persistent_session_terminal("7"), None);
     }
 
     #[test]
