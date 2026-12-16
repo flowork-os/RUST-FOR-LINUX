@@ -22,7 +22,6 @@
   - [ ] Dukung aksi focus, minimize, dan restore dari taskbar/panel.
 - [ ] Implementasikan window switcher `Alt+Tab`:
   - [ ] Tampilkan overlay Slint ringan dan navigasikan pilihan dengan keyboard.
-- [ ] Verifikasi `xwayland` tidak aktif di konfigurasi/dependency compositor.
 - [ ] Jalankan `cargo check` dan tes terarah untuk setiap bagian Phase 1.
 - [ ] Jalankan tes integrasi compositor Wayland/DRM untuk lifecycle, dekorasi, foreign-toplevel, dan `Alt+Tab`.
 
@@ -90,3 +89,4 @@ pula dekorasi server-side, protokol foreign-toplevel, dan overlay Slint.
 ## Selesai — stabil dan sudah dieksekusi
 
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`. `cargo check --locked --features drm` lulus dan tes DRM lulus 24/24, termasuk uji unit siklus indeks maju/mundur. Uji input keyboard dan sesi Wayland/DRM live masih tertunda.
+- [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.
