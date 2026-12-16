@@ -27,6 +27,13 @@
 - [ ] Jalankan `cargo check` dan tes terarah untuk setiap bagian Phase 1.
 - [ ] Jalankan tes integrasi compositor Wayland/DRM untuk lifecycle, dekorasi, foreign-toplevel, dan `Alt+Tab`.
 
+Status implementasi saat ini (belum memenuhi syarat untuk dicentang): request
+xdg_toplevel maximize/unmaximize, fullscreen/unfullscreen, dan minimize sudah
+ditangani; IPC memuat toggle/status fullscreen; siklus fokus MRU Alt+Tab sudah
+ada. `cargo check --locked --features drm`, `cargo fmt --check`, dan 24 unit
+test lulus. Uji lifecycle dengan klien Wayland/DRM live masih tertunda, begitu
+pula dekorasi server-side, protokol foreign-toplevel, dan overlay Slint.
+
 ## Integrasi visual theme native
 
 - [ ] Jadikan palette native Slint satu sumber kebenaran dan selaraskan dengan Flowork-Spatial TTY3: latar `#0d1117`, permukaan `#161b22`/`#1c2128`, teks `#e6edf3`, aksen `#00ff66`/`#00f2fe`, dan font Inter.

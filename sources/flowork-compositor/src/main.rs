@@ -186,6 +186,7 @@ struct ManagedWindowState {
     minimized: bool,
     restore_geometry: Option<Rectangle<i32, Logical>>,
     minimized_location: Option<Point<i32, Logical>>,
+    fullscreen_restore_geometry: Option<Rectangle<i32, Logical>>,
 }
 
 struct SurfaceUnder {
@@ -692,6 +693,10 @@ struct FloworkState {
     window_ids: Vec<(u64, Window)>,
     window_states: HashMap<u64, ManagedWindowState>,
     next_window_id: u64,
+    focus_history: VecDeque<u64>,
+    alt_tab_candidates: VecDeque<u64>,
+    alt_tab_index: usize,
+    alt_tab_active: bool,
     pending_screenshot: Option<PathBuf>,
     pending_screencopies: VecDeque<PendingScreencopy>,
     header_menu_open: bool,
@@ -715,6 +720,7 @@ enum NestedIpcRequest<'a> {
     Focus(&'a str),
     Minimize(&'a str),
     ToggleMaximize(&'a str),
+    ToggleFullscreen(&'a str),
     Close(&'a str),
     Logout,
     Restart,
@@ -731,6 +737,17 @@ fn header_input_height(menu_open: bool) -> f64 {
     }
 }
 
+fn next_mru_index(current: usize, len: usize, reverse: bool) -> Option<usize> {
+    if len < 2 || current >= len {
+        return None;
+    }
+    Some(if reverse {
+        (current + len - 1) % len
+    } else {
+        (current + 1) % len
+    })
+}
+
 fn parse_nested_ipc_request(request: &str) -> NestedIpcRequest<'_> {
     let mut fields = request.split('\t');
     match (fields.next(), fields.next(), fields.next(), fields.next()) {
@@ -738,6 +755,7 @@ fn parse_nested_ipc_request(request: &str) -> NestedIpcRequest<'_> {
         (Some("focus"), Some(id), None, None) => NestedIpcRequest::Focus(id),
         (Some("minimize"), Some(id), None, None) => NestedIpcRequest::Minimize(id),
         (Some("toggle-maximize"), Some(id), None, None) => NestedIpcRequest::ToggleMaximize(id),
+        (Some("toggle-fullscreen"), Some(id), None, None) => NestedIpcRequest::ToggleFullscreen(id),
         (Some("close"), Some(id), None, None) => NestedIpcRequest::Close(id),
         (Some("logout"), None, None, None) => NestedIpcRequest::Logout,
         (Some("restart"), None, None, None) => NestedIpcRequest::Restart,
@@ -1350,6 +1368,87 @@ impl FloworkState {
         }
     }
 
+    fn handle_xdg_toplevel_action(&mut self, surface: &ToplevelSurface, action: &str) {
+        let Some(id) = self
+            .window_ids
+            .iter()
+            .find(|(_, window)| {
+                window
+                    .wl_surface()
+                    .is_some_and(|managed_surface| managed_surface.as_ref() == surface.wl_surface())
+            })
+            .map(|(id, _)| *id)
+        else {
+            warn!("Ignoring {action} request for an unmanaged xdg_toplevel.");
+            return;
+        };
+        if let Err(error) = self.handle_nested_window_action(action, &id.to_string()) {
+            warn!("Could not handle xdg_toplevel {action} request: {error}");
+        }
+    }
+
+    fn cycle_focus_mru(&mut self, reverse: bool) {
+        if !self.alt_tab_active {
+            let mut candidates = self
+                .focus_history
+                .iter()
+                .rev()
+                .copied()
+                .filter(|id| {
+                    self.window_ids
+                        .iter()
+                        .find(|(window_id, _)| window_id == id)
+                        .is_some_and(|(_, window)| {
+                            !self.is_shell_window(window)
+                                && self.space.element_location(window).is_some()
+                        })
+                })
+                .collect::<VecDeque<_>>();
+            for (id, window) in self.window_ids.iter().rev() {
+                if !self.is_shell_window(window)
+                    && self.space.element_location(window).is_some()
+                    && !candidates.contains(id)
+                {
+                    candidates.push_back(*id);
+                }
+            }
+            let focused_id = self.seat.get_keyboard().and_then(|keyboard| {
+                let focus = keyboard.current_focus()?;
+                self.window_ids
+                    .iter()
+                    .find(|(_, window)| {
+                        window
+                            .wl_surface()
+                            .is_some_and(|surface| surface.as_ref() == &focus)
+                    })
+                    .map(|(id, _)| *id)
+            });
+            self.alt_tab_index = focused_id
+                .and_then(|id| candidates.iter().position(|candidate| *candidate == id))
+                .unwrap_or(0);
+            self.alt_tab_candidates = candidates;
+            self.alt_tab_active = true;
+        }
+
+        let Some(next_index) =
+            next_mru_index(self.alt_tab_index, self.alt_tab_candidates.len(), reverse)
+        else {
+            return;
+        };
+        self.alt_tab_index = next_index;
+        if let Some(id) = self.alt_tab_candidates.get(self.alt_tab_index) {
+            if let Err(error) = self.handle_nested_window_action("focus", &id.to_string()) {
+                warn!("Could not switch to the next MRU window: {error}");
+            }
+        }
+    }
+
+    fn finish_alt_tab_cycle(&mut self) {
+        self.alt_tab_active = false;
+        self.alt_tab_candidates.clear();
+        self.alt_tab_index = 0;
+    }
+
     fn nested_windows(&self) -> Vec<Value> {
         self.window_ids
             .iter()
@@ -1413,6 +1512,7 @@ impl FloworkState {
                     "is_focused": focused,
                     "is_minimized": state.is_some_and(|state| state.minimized),
                     "is_maximized": state.is_some_and(|state| state.restore_geometry.is_some()),
+                    "is_fullscreen": state.is_some_and(|state| state.fullscreen_restore_geometry.is_some()),
                 }))
             })
             .collect()
@@ -1479,7 +1579,14 @@ impl FloworkState {
                 self.refresh_pointer_focus();
                 Ok(())
             }
-            "toggle-maximize" => {
+            "toggle-maximize" | "maximize" | "unmaximize" => {
+                if self
+                    .window_states
+                    .get(&id)
+                    .is_some_and(|state| state.fullscreen_restore_geometry.is_some())
+                {
+                    return Ok(());
+                }
                 let work_area = self
                     .space
                     .output_geometry(&self.output)
@@ -1489,8 +1596,16 @@ impl FloworkState {
                     .window_states
                     .get(&id)
                     .and_then(|state| state.restore_geometry);
+                let should_maximize = match action {
+                    "maximize" => true,
+                    "unmaximize" => false,
+                    _ => restore_geometry.is_none(),
+                };
 
-                if let Some(geometry) = restore_geometry {
+                if !should_maximize {
+                    let Some(geometry) = restore_geometry else {
+                        return Ok(());
+                    };
                     if let Some(toplevel) = window.toplevel() {
                         toplevel.with_pending_state(|pending| {
                             pending.states.unset(xdg_toplevel::State::Maximized);
@@ -1520,6 +1635,9 @@ impl FloworkState {
                         state.restore_geometry = None;
                     }
                 } else {
+                    if restore_geometry.is_some() {
+                        return Ok(());
+                    }
                     let location = self
                         .space
                         .element_location(&window)
@@ -1554,6 +1672,89 @@ impl FloworkState {
                     self.space.map_element(window, work_area.loc, true);
                     if let Some(state) = self.window_states.get_mut(&id) {
                         state.restore_geometry = Some(geometry);
+                    }
+                }
+                self.raise_header_shell_window();
+                self.refresh_pointer_focus();
+                Ok(())
+            }
+            "fullscreen" | "unfullscreen" | "toggle-fullscreen" => {
+                let is_fullscreen = self
+                    .window_states
+                    .get(&id)
+                    .is_some_and(|state| state.fullscreen_restore_geometry.is_some());
+                let should_fullscreen = match action {
+                    "fullscreen" => true,
+                    "unfullscreen" => false,
+                    _ => !is_fullscreen,
+                };
+                if is_fullscreen == should_fullscreen {
+                    return Ok(());
+                }
+                let output_geometry = self
+                    .space
+                    .output_geometry(&self.output)
+                    .ok_or_else(|| "The compositor output has no geometry.".to_string())?;
+                if should_fullscreen {
+                    let location = self
+                        .space
+                        .element_location(&window)
+                        .ok_or_else(|| "Application window is minimized.".to_string())?;
+                    let restore_geometry = Rectangle::new(location, window.geometry().size);
+                    let Some(toplevel) = window.toplevel() else {
+                        return Err(
+                            "Fullscreen is supported only for Wayland toplevels.".to_string()
+                        );
+                    };
+                    toplevel.with_pending_state(|pending| {
+                        pending.states.set(xdg_toplevel::State::Fullscreen);
+                        pending.states.unset(xdg_toplevel::State::Maximized);
+                        pending.size = Some(output_geometry.size);
+                        pending.bounds = None;
+                    });
+                    toplevel.send_configure();
+                    self.space.map_element(window, output_geometry.loc, true);
+                    if let Some(state) = self.window_states.get_mut(&id) {
+                        state.fullscreen_restore_geometry = Some(restore_geometry);
+                    }
+                } else {
+                    let Some(restore_geometry) = self
+                        .window_states
+                        .get(&id)
+                        .and_then(|state| state.fullscreen_restore_geometry)
+                    else {
+                        return Ok(());
+                    };
+                    let Some(toplevel) = window.toplevel() else {
+                        return Err(
+                            "Fullscreen is supported only for Wayland toplevels.".to_string()
+                        );
+                    };
+                    let was_maximized = self
+                        .window_states
+                        .get(&id)
+                        .is_some_and(|state| state.restore_geometry.is_some());
+                    toplevel.with_pending_state(|pending| {
+                        pending.states.unset(xdg_toplevel::State::Fullscreen);
+                        if was_maximized {
+                            let work_area = application_work_area(output_geometry);
+                            pending.states.set(xdg_toplevel::State::Maximized);
+                            pending.size = Some(work_area.size);
+                            pending.bounds = Some(work_area.size);
+                        } else {
+                            pending.size = Some(restore_geometry.size);
+                            pending.bounds = None;
+                        }
+                    });
+                    toplevel.send_configure();
+                    let location = if was_maximized {
+                        application_work_area(output_geometry).loc
+                    } else {
+                        restore_geometry.loc
+                    };
+                    self.space.map_element(window, location, true);
+                    if let Some(state) = self.window_states.get_mut(&id) {
+                        state.fullscreen_restore_geometry = None;
                     }
                 }
                 self.raise_header_shell_window();
@@ -1595,6 +1796,12 @@ impl FloworkState {
             }
             NestedIpcRequest::ToggleMaximize(id) => {
                 match self.handle_nested_window_action("toggle-maximize", id) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(error) => json!({"ok": false, "error": error}),
+                }
+            }
+            NestedIpcRequest::ToggleFullscreen(id) => {
+                match self.handle_nested_window_action("toggle-fullscreen", id) {
                     Ok(()) => json!({"ok": true}),
                     Err(error) => json!({"ok": false, "error": error}),
                 }
@@ -1891,9 +2098,23 @@ impl FloworkState {
                     serial,
                     time,
                     |state, modifiers, key| {
+                        let raw_sym = key.raw_latin_sym_or_raw_current_sym();
+                        let is_alt_tab = raw_sym == Some(Keysym::from(keysyms::KEY_Tab))
+                            && modifiers.alt
+                            && key_state == BackendKeyState::Pressed;
+                        let is_alt_release = key_state == BackendKeyState::Released
+                            && (raw_sym == Some(Keysym::from(keysyms::KEY_Alt_L))
+                                || raw_sym == Some(Keysym::from(keysyms::KEY_Alt_R)));
+                        if is_alt_tab {
+                            state.cycle_focus_mru(modifiers.shift);
+                            return FilterResult::Intercept(());
+                        }
+                        if is_alt_release && state.alt_tab_active {
+                            state.finish_alt_tab_cycle();
+                        }
                         let is_shortcut_press = key_state == BackendKeyState::Pressed
                             && is_mrflow_cli_shortcut(
-                                key.raw_latin_sym_or_raw_current_sym(),
+                                raw_sym,
                                 modifiers.ctrl,
                             );
                         if state.mrflow_shortcut_key_held || is_shortcut_press {
@@ -2521,6 +2742,19 @@ impl SeatHandler for FloworkState {
         let client = focused.and_then(|surface| surface.client());
         set_data_device_focus(&self.display_handle, seat, client.clone());
         set_primary_focus(&self.display_handle, seat, client);
+        if let Some(id) = focused.and_then(|surface| {
+            self.window_ids
+                .iter()
+                .find(|(_, window)| {
+                    window
+                        .wl_surface()
+                        .is_some_and(|managed_surface| managed_surface.as_ref() == surface)
+                })
+                .map(|(id, _)| *id)
+        }) {
+            self.focus_history.retain(|previous| *previous != id);
+            self.focus_history.push_back(id);
+        }
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
@@ -2776,6 +3010,30 @@ impl XdgShellHandler for FloworkState {
                 .find_map(|window| window.wl_surface().map(|surface| surface.into_owned()));
             keyboard.set_focus(self, focus, smithay::utils::SERIAL_COUNTER.next_serial());
         }
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.handle_xdg_toplevel_action(&surface, "maximize");
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.handle_xdg_toplevel_action(&surface, "unmaximize");
+    }
+
+    fn fullscreen_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+    ) {
+        self.handle_xdg_toplevel_action(&surface, "fullscreen");
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.handle_xdg_toplevel_action(&surface, "unfullscreen");
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        self.handle_xdg_toplevel_action(&surface, "minimize");
     }
 
     fn resize_request(
@@ -3297,6 +3555,10 @@ fn create_state(
         window_ids: Vec::new(),
         window_states: HashMap::new(),
         next_window_id: 1,
+        focus_history: VecDeque::new(),
+        alt_tab_candidates: VecDeque::new(),
+        alt_tab_index: 0,
+        alt_tab_active: false,
         pending_screenshot: None,
         pending_screencopies: VecDeque::new(),
         header_menu_open: false,
@@ -4263,6 +4525,16 @@ mod tests {
     use std::os::unix::ffi::OsStrExt;
 
     #[test]
+    fn mru_switcher_cycles_forward_and_backward() {
+        assert_eq!(next_mru_index(0, 3, false), Some(1));
+        assert_eq!(next_mru_index(2, 3, false), Some(0));
+        assert_eq!(next_mru_index(0, 3, true), Some(2));
+        assert_eq!(next_mru_index(2, 3, true), Some(1));
+        assert_eq!(next_mru_index(0, 1, false), None);
+        assert_eq!(next_mru_index(3, 3, false), None);
+    }
+
+    #[test]
     #[cfg(feature = "drm")]
     fn bounded_drm_tests_only_allow_active_tty1_or_tty3() {
         assert!(is_expected_bounded_test_terminal("tty1", "tty1\n"));
@@ -4442,6 +4714,14 @@ mod tests {
         assert!(matches!(
             parse_nested_ipc_request("toggle-maximize\t7"),
             NestedIpcRequest::ToggleMaximize("7")
+        ));
+        assert!(matches!(
+            parse_nested_ipc_request("toggle-fullscreen\t7"),
+            NestedIpcRequest::ToggleFullscreen("7")
+        ));
+        assert!(matches!(
+            parse_nested_ipc_request("toggle-fullscreen\t7\tbad"),
+            NestedIpcRequest::Invalid
         ));
         assert!(matches!(
             parse_nested_ipc_request("capture"),

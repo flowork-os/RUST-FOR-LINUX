@@ -89,6 +89,15 @@ tersedia. Portal `xdg-desktop-portal`/PipeWire dan uji klien screencopy live
 belum ada. Layer-shell saat ini memetakan ke satu output dan belum lulus uji
 klien live setelah integrasi terakhir.
 
+Penanganan request `xdg_toplevel` untuk maximize/unmaximize,
+fullscreen/unfullscreen, dan minimize sudah ditambahkan, termasuk pemulihan
+geometri serta area kerja di bawah panel. IPC compositor juga menyediakan
+toggle fullscreen dan status fullscreen pada daftar window. `Alt+Tab` dan
+`Shift+Alt+Tab` berpindah berdasarkan riwayat fokus MRU; overlay Slint belum
+ada. Build DRM dan 24 unit test lulus, tetapi perilaku lifecycle ini belum
+diverifikasi dengan klien Wayland live atau perangkat DRM. SSD decoration dan
+`wlr-foreign-toplevel-management` juga belum diimplementasikan.
+
 Build DRM yang digunakan untuk validasi memilih feature DRM secara eksplisit
 dan tidak menyertakan backend kompatibilitas display lama:
 
