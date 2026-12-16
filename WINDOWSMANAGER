@@ -49,7 +49,6 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 - [ ] Implementasikan `src/apps/file_manager.rs`.
 - [ ] Verifikasi auto-refresh UI dan perpindahan direktori watcher dalam sesi shell/Wayland.
-- [ ] Buat thumbnail secara asynchronous dan cache di `~/.cache/thumbnails`.
 - [ ] Integrasikan UDisks2 via `zbus` untuk daftar, mount, unmount, dan safe eject USB/external drive.
 - [ ] Verifikasi operasi file, Trash, pembukaan aplikasi default, dan storage pada sesi Wayland.
 
@@ -153,7 +152,7 @@ validasi terhadap proses/hardware live tetap belum selesai.
 - [x] End Task memakai `SIGTERM` via argv langsung dan menolak PID 1/current process; tes mock memeriksa argv dan guard PID.
 - [x] Force Kill memakai `SIGKILL`, menolak PID nol, serta melaporkan executable/exit error; tes mock memeriksa sinyal dan jalur error.
 
-### File manager — 12 butir diverifikasi
+### File manager — 13 butir diverifikasi
 
 - [x] Listing file manager menyediakan nama, ukuran, waktu modifikasi, klasifikasi dan MIME (via `mime_guess`); tes memeriksa metadata direktori/file dan hasil MIME.
 - [x] Breadcrumb menghasilkan label/path navigasi dan memadatkan path panjang tanpa merusak target direktori; tes memeriksa keduanya.
@@ -167,13 +166,14 @@ validasi terhadap proses/hardware live tetap belum selesai.
 - [x] MIME file manager ditebak melalui `mime_guess`, dan direktori dilabeli `inode/directory`; tes memeriksa MIME text dan folder.
 - [x] Resolver Home/Desktop/Documents/Downloads/Pictures/Videos/Music membaca XDG `user-dirs.dirs`, memvalidasi ekspansi `$HOME`, dan fallback ke direktori Home; unit test lulus.
 - [x] Watcher `notify` non-recursive menerima filesystem event dan menandai listing untuk refresh; auto-refresh UI/perpindahan direktori di sesi Wayland masih tertunda.
+- [x] Preview gambar PNG/JPEG/WebP dibuat di worker dan dicache sebagai PNG 256px di `~/.cache/thumbnails/flowork`; sumber dibatasi 32 MiB, dimensi decode 16384px, dan alokasi 64 MiB. Direktori/file cache memakai mode 0700/0600. Tes memastikan ukuran hasil, reuse cache, serta penolakan data invalid/oversized. Interaksi visual Wayland live belum diverifikasi.
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`; overlay Slint menampilkan jendela yang dipilih. `cargo check --locked --features drm` lulus dan tes DRM lulus 25/25, termasuk uji unit siklus indeks maju/mundur dan encoding state foreign-toplevel. Uji input keyboard serta sesi Wayland/DRM live masih tertunda.
 - [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.
 
 ### Task manager — UI Slint dan integrasi worker (20 verifikasi)
 
 Panel native dan integrasinya berada di `sources/flowork-slint-preview/ui/task_manager.slint`,
-`ui/app.slint`, dan `src/main.rs`. Suite shell lengkap lulus 188/188 pada
+`ui/app.slint`, dan `src/main.rs`. Suite shell lengkap lulus 191/191 pada
 renderer default dan `renderer-wgpu` (2026-12-16); enam tes khusus memeriksa
 pemformatan, model row Slint, sort
 mapping, sampling `/proc` host, worker asynchronous, dan disconnect.

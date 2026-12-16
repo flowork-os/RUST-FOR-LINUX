@@ -25,7 +25,7 @@ Build desktop target hanya menyertakan jalur native Wayland.
 | Area | Status yang dapat dinyatakan |
 |---|---|
 | Compositor | Source Rust/Smithay tersedia. Cargo hanya mengekspos backend DRM; fitur Winit/XWayland tidak tersedia untuk build standar. Screencopy memiliki unit test, tetapi klien screencopy live belum diuji. |
-| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Suite shell terakhir lulus 188/188 pada 2026-12-16 untuk renderer default dan `renderer-wgpu`; polling daftar window dan aksi window/header IPC berjalan di worker agar tidak menahan event loop Slint, tetapi interaksi live belum divalidasi. Task Manager memiliki panel Slint, sampling periodik via worker, serta kontrol TERM/KILL yang diuji pada jalur backend, tetapi aksi proses live dan tampilan Wayland/DRM belum divalidasi. Status popover memuat slider brightness native; pembacaan sysfs dan konversi diuji dengan fixture, sedangkan host verifikasi tidak memiliki backlight sehingga aksi logind belum diuji live. Build `renderer-wgpu` lolos `cargo check`; feature tree shell tidak menunjukkan X11/XWayland, GTK, Qt, atau libappindicator. Aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
+| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Suite shell terakhir lulus 191/191 pada 2026-12-16 untuk renderer default dan `renderer-wgpu`; polling daftar window dan aksi window/header IPC berjalan di worker agar tidak menahan event loop Slint, tetapi interaksi live belum divalidasi. Preview raster file manager membuat thumbnail pada worker dan memakai cache privat, dengan tes ukuran output, reuse, serta penolakan input invalid/oversized. Task Manager memiliki panel Slint, sampling periodik via worker, serta kontrol TERM/KILL yang diuji pada jalur backend, tetapi aksi proses live dan tampilan Wayland/DRM belum divalidasi. Status popover memuat slider brightness native; pembacaan sysfs dan konversi diuji dengan fixture, sedangkan host verifikasi tidak memiliki backlight sehingga aksi logind belum diuji live. Build `renderer-wgpu` lolos `cargo check`; feature tree shell tidak menunjukkan X11/XWayland, GTK, Qt, atau libappindicator. Aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
 | wgpu | Feature Slint `renderer-wgpu` bersifat opt-in. Build dan smoke test singkat pernah lolos. Tes TTY1 300 detik menggunakan shell dari build wgpu, tetapi visual, input, presentasi, dan multi-window belum tervalidasi. |
 | Kernel | Source Linux/Rust-for-Linux menjadi dasar pekerjaan kernel. ISO builder yang sekarang digunakan masih mengambil kernel/initrd dari host; kernel mandiri hasil integrasi Rust belum dibuktikan sebagai kernel boot ISO. |
 | MrFlow | Runtime prebuilt tersedia. Source engine Rust canonical tidak tersedia di workspace ini, jadi jangan menyebut engine tersebut dibangun dari source di sini. |
@@ -35,7 +35,7 @@ Build desktop target hanya menyertakan jalur native Wayland.
 ### Verifikasi workspace — 2026-12-16
 
 Validasi Rust terbaru: tes compositor DRM lulus 25/25, tes Slint shell lulus
-188/188 pada renderer default dan `renderer-wgpu`, pemeriksaan `cargo check`
+191/191 pada renderer default dan `renderer-wgpu`, pemeriksaan `cargo check`
 untuk shell default, compositor DRM, dan renderer `renderer-wgpu` lulus.
 Graph Cargo Smithay DRM, Slint Wayland default, dan
 Slint Wayland/wgpu tidak menunjukkan dependency X11/XWayland, GTK, Qt, atau
@@ -164,6 +164,12 @@ waktu berbasis energy/power bila tersedia; suite fixture status sistem lulus
 29/29. Ini bukan integrasi UPower dan belum diverifikasi pada hardware
 baterai live.
 
+Preview gambar file manager kini mendekode PNG/JPEG/WebP di worker, membuat
+thumbnail 256px, dan menyimpan cache per path/ukuran/mtime pada
+`~/.cache/thumbnails/flowork` dengan batas ukuran input/decode serta permission
+cache privat. Hasil dikirim kembali ke Slint hanya jika sumber masih terpilih.
+Unit test cache lulus; interaksi visual Wayland live tetap belum divalidasi.
+
 Backend Task Manager di `src/task_manager.rs` menyediakan sampler snapshot
 untuk CPU, memori/swap, disk, network, GPU/hwmon opsional, serta proses.
 Delta CPU proses membedakan start-time agar penggunaan ulang PID tidak
@@ -172,7 +178,7 @@ dan menolak PID sistem/current process. Panel Slint di
 `ui/task_manager.slint` menampilkan ringkasan metrik dan proses, menyediakan
 pencarian/pengurutan serta konfirmasi Force Kill. Sampling periodik
 dijadwalkan hanya saat panel terbuka dan dijalankan pada worker thread agar
-event loop UI tidak memblokir. Suite shell (188/188 pada 2026-12-16), tes worker/model UI
+event loop UI tidak memblokir. Suite shell (191/191 pada 2026-12-16), tes worker/model UI
 (6/6), dan sampling `/proc` host lulus; build `renderer-wgpu` juga lolos
 `cargo check`. Dependency feature tree shell tidak memuat X11/XWayland, GTK,
 Qt, atau libappindicator. Validasi visual pada sesi Wayland/DRM, ketersediaan

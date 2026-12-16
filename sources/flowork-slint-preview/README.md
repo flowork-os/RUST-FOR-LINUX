@@ -74,6 +74,11 @@ permintaan ke instance host.
 Saat File Manager dibuka dari Search maupun jalur lain, fokus keyboard
 dipindahkan ke panel File Manager agar shortcut internal seperti Ctrl+C, Ctrl+X,
 dan Ctrl+V diterima konsisten.
+Preview raster PNG/JPEG/WebP dibuat sebagai thumbnail 256px pada worker,
+disimpan di `~/.cache/thumbnails/flowork`, dan ditampilkan hanya bila sumbernya
+masih terpilih. Input dibatasi 32 MiB, dimensi 16384px, dan alokasi decode
+64 MiB; direktori cache memakai mode 0700 dan file mode 0600. Kegagalan dicatat
+tanpa mengunci event loop UI.
 Input teks Slint memakai clipboard Wayland compositor; dukungan
 `wl_data_device` compositor diperlukan untuk paste teks dari aplikasi native
 seperti Chrome. Uji interaksi lintas-aplikasi runtime tetap diperlukan.

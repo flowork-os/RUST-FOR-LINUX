@@ -5,6 +5,7 @@ mod launcher;
 mod services;
 mod system_status;
 pub mod task_manager;
+mod thumbnail_cache;
 mod window_tracker;
 
 use std::cell::RefCell;
@@ -17,12 +18,14 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-use slint::{Color, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{
+    Color, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel,
+};
 
 use crate::agent::{
     build_agent_profiles, build_tool_statuses, default_flow_presets, AgentController,
@@ -55,6 +58,7 @@ use crate::task_manager::{
     filter_and_sort_processes, force_kill_process, terminate_process, ProcessInfo, ProcessSort,
     SystemMetricsSnapshot, TaskManagerSampler,
 };
+use crate::thumbnail_cache::create_thumbnail;
 use crate::window_tracker::{
     close_running_window, display_title, focus_running_window, list_running_windows,
     minimize_running_window, set_header_menu_open, toggle_running_window_fullscreen,
@@ -1920,13 +1924,7 @@ fn sync_selection_and_preview_ui(ui: &MainWindow, state: &FileManagerState) {
         &state.caps,
     );
 
-    let (has_image, preview_image) = match &preview.image_path {
-        Some(path) => match Image::load_from_path(path) {
-            Ok(img) => (true, img),
-            Err(_) => (false, Image::default()),
-        },
-        None => (false, Image::default()),
-    };
+    let image_path = preview.image_path.clone();
 
     ui.set_file_preview(PreviewData {
         title: SharedString::from(preview.title),
@@ -1938,14 +1936,17 @@ fn sync_selection_and_preview_ui(ui: &MainWindow, state: &FileManagerState) {
         tags_display: SharedString::from(preview.tags_display),
         preview_kind: SharedString::from(preview.preview_kind),
         text_snippet: SharedString::from(preview.text_snippet),
-        has_image,
-        preview_image,
+        has_image: false,
+        preview_image: Image::default(),
         can_open_in_editor: preview.can_open_in_editor,
         editor_reason: SharedString::from(preview.editor_reason),
         can_run_preview: preview.can_run_preview,
         preview_reason: SharedString::from(preview.preview_reason),
         share_reason: SharedString::from(preview.share_reason),
     });
+    if let Some(path) = image_path {
+        request_image_thumbnail(ui.as_weak(), path);
+    }
 
     match &state.clipboard {
         Some(cb) => {
@@ -1964,6 +1965,79 @@ fn sync_selection_and_preview_ui(ui: &MainWindow, state: &FileManagerState) {
             ui.set_has_clipboard(false);
             ui.set_clipboard_status(SharedString::default());
         }
+    }
+}
+
+fn request_image_thumbnail(ui: slint::Weak<MainWindow>, source: PathBuf) {
+    static IN_PROGRESS: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
+    let in_progress = IN_PROGRESS.get_or_init(|| Mutex::new(BTreeSet::new()));
+    let inserted = match in_progress.lock() {
+        Ok(mut paths) => paths.insert(source.clone()),
+        Err(error) => {
+            eprintln!("[Flowork file manager] Thumbnail request state unavailable: {error}");
+            return;
+        }
+    };
+    if !inserted {
+        return;
+    }
+
+    let source_for_worker = source.clone();
+    let worker_source = source.clone();
+    let spawn_result = thread::Builder::new()
+        .name("flowork-thumbnail".into())
+        .spawn(move || {
+            let result = create_thumbnail(&worker_source).and_then(|path| {
+                let pixels = image::open(path)
+                    .map_err(std::io::Error::other)?
+                    .into_rgba8();
+                let (width, height) = (pixels.width(), pixels.height());
+                Ok((width, height, pixels.into_raw()))
+            });
+            if let Some(paths) = IN_PROGRESS.get() {
+                match paths.lock() {
+                    Ok(mut paths) => {
+                        paths.remove(&worker_source);
+                    }
+                    Err(error) => eprintln!(
+                        "[Flowork file manager] Could not release thumbnail request: {error}"
+                    ),
+                }
+            }
+            match result {
+                Ok((width, height, pixels)) => {
+                    let source_display = source_for_worker.display().to_string();
+                    if let Err(error) = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui.upgrade() {
+                            let mut preview = ui.get_file_preview();
+                            if preview.path_display.as_str() == source_display {
+                                preview.has_image = true;
+                                preview.preview_image = Image::from_rgba8(SharedPixelBuffer::<
+                                    Rgba8Pixel,
+                                >::clone_from_slice(
+                                    &pixels, width, height
+                                ));
+                                ui.set_file_preview(preview);
+                            }
+                        }
+                    }) {
+                        eprintln!("[Flowork file manager] Could not display thumbnail: {error}");
+                    }
+                }
+                Err(error) => eprintln!(
+                    "[Flowork file manager] Could not create thumbnail for {}: {error}",
+                    source_for_worker.display()
+                ),
+            }
+        });
+    if let Err(error) = spawn_result {
+        if let Ok(mut paths) = in_progress.lock() {
+            paths.remove(&source);
+        }
+        eprintln!(
+            "[Flowork file manager] Could not start thumbnail worker for {}: {error}",
+            source.display()
+        );
     }
 }
 
