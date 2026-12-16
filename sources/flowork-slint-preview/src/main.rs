@@ -4,6 +4,7 @@ mod file_browser;
 mod launcher;
 mod services;
 mod system_status;
+pub mod task_manager;
 mod window_tracker;
 
 use std::cell::RefCell;

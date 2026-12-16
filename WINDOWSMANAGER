@@ -88,6 +88,23 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Selesai — stabil dan sudah dieksekusi
 
+### Task manager — Linux data-source foundation (10 verifikasi)
+
+- [x] Pembaca `/proc/stat` mem-parsing counter CPU agregat dan per-core; tes memeriksa total, idle, dan pemilihan baris CPU.
+- [x] Utilisasi CPU dihitung dari delta counter untuk agregat/per-core; tes memeriksa hasil beberapa core.
+- [x] Pembaca `/proc/meminfo` mengonversi RAM tersedia/total dan swap dari KiB ke byte; tes fixture memeriksa konversi.
+- [x] Pembaca `/proc/diskstats` mengonversi sektor read/write menjadi byte per perangkat; tes fixture memeriksa kedua arah.
+- [x] Pembaca `/proc/net/dev` mengambil byte RX/TX per interface; tes fixture memeriksa nilai counter.
+- [x] Pembaca GPU opsional mengambil `gpu_busy_percent` per kartu DRM serta menolak angka di luar 0–100; tes memakai fixture sysfs.
+- [x] Pembaca `hwmon` mengembalikan sensor bertanda nama dalam milli-Celsius dan melaporkan data sensor malformed; tes memakai fixture sysfs.
+- [x] Parser `/proc/<pid>/stat` mengambil PID, nama, state, CPU ticks, dan RSS meski nama proses berisi kurung; tes fixture.
+- [x] Helper menghitung CPU% proses dari delta CPU ticks dan menolak counter reset; tes batas.
+- [x] Helper pencarian proses case-insensitive dan pengurutan deterministik mendukung PID, nama, CPU, dan memori; tes filter dan urutan memori.
+
+Fondasi ini belum merupakan UI Task Manager, sampler periodik/background,
+kontrol End Task, atau validasi terhadap proses/perangkat live; item integrasi
+di Phase 4 tetap belum selesai.
+
 ### File manager — 12 butir diverifikasi
 
 - [x] Listing file manager menyediakan nama, ukuran, waktu modifikasi, klasifikasi dan MIME (via `mime_guess`); tes memeriksa metadata direktori/file dan hasil MIME.
