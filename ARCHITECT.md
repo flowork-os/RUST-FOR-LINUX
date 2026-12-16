@@ -107,7 +107,10 @@ Compositor mendaftarkan `wl_data_device`, `zwp_primary_selection_v1`, dan
 `wlr-layer-shell`. Layer surfaces ditata dan dirender melalui Smithay
 `LayerMap`, termasuk pointer hit-testing dan popups. Input XKB/repeat dan
 opsi libinput dapat dikonfigurasi saat startup lewat environment `FLOWORK_*`;
-pengaturan live dari UI belum tersedia. Compositor juga mendaftarkan
+parser boolean, repeat bounds, scroll method, acceleration speed, dan profile
+memiliki 20 kontrak unit terverifikasi. Tes tersebut tidak membuktikan
+dukungan perangkat fisik; validasi input live dan pengaturan dari UI belum
+tersedia. Compositor juga mendaftarkan
 `zwlr_screencopy_manager_v1` untuk output dan region ke buffer `wl_shm`
 ARGB8888/XRGB8888. Cursor overlay dan tangkapan DMA-BUF belum didukung;
 direct-scanout dapat gagal ditangkap. Jalur screenshot IPC privat tetap

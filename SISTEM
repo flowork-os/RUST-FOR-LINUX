@@ -12,10 +12,6 @@
 ## Phase 1 — Session, display, input, dan core bridge
 
 - [ ] Gunakan backend Smithay `libseat`/`udev` + DRM/KMS agar compositor dapat berjalan rootless melalui seatd atau systemd-logind.
-- [ ] Implementasikan konfigurasi libinput:
-  - [ ] Touchpad: tap-to-click, natural scrolling, disable-while-typing, scroll method.
-  - [ ] Mouse: pointer acceleration speed dan profile.
-  - [ ] Keyboard: XKB layout, repeat rate, repeat delay.
 - [ ] Verifikasi konfigurasi input pada perangkat keras yang relevan.
 - [ ] Aktifkan `wl_data_device` untuk clipboard dan drag-and-drop.
 - [ ] Aktifkan `zwp_primary_selection_v1`.
@@ -206,6 +202,34 @@ diuji live.
 - [x] Persentase dikonversi ke counter brightness absolut dengan pembulatan.
 - [x] Permintaan UI dikonversi dan dikirim melalui channel worker asynchronous.
 - [x] System D-Bus yang tidak tersedia menghasilkan error eksplisit, bukan sukses palsu.
+
+### Konfigurasi input — 20 kontrak parser terverifikasi
+
+Parser konfigurasi libinput dan keyboard berada di
+`sources/flowork-compositor/src/main.rs`. Kontrak berikut diuji dengan unit
+test; tes ini tidak mengklaim bahwa touchpad atau mouse fisik tertentu
+mendukung opsi tersebut. Validasi perangkat input live tetap terbuka.
+
+- [x] Boolean menerima alias benar `1`, `true`, `yes`, dan `on`.
+- [x] Boolean menerima alias salah `0`, `false`, `no`, dan `off`.
+- [x] Boolean menormalkan spasi dan kapitalisasi untuk nilai benar.
+- [x] Boolean menormalkan spasi dan kapitalisasi untuk nilai salah.
+- [x] Boolean malformed ditolak.
+- [x] Repeat rate menerima batas bawah yang diizinkan.
+- [x] Repeat rate menerima batas atas yang diizinkan.
+- [x] Nilai integer dalam rentang diterima setelah spasi dipangkas.
+- [x] Nilai integer di bawah rentang ditolak.
+- [x] Nilai integer di atas rentang ditolak.
+- [x] Nilai integer non-numerik ditolak.
+- [x] Metode scroll `none` dipetakan ke no-scroll.
+- [x] Metode scroll `two-finger` dipetakan dengan benar.
+- [x] Metode scroll `edge` dipetakan dengan benar.
+- [x] Metode scroll `button` dipetakan ke on-button-down.
+- [x] Metode scroll yang tidak dikenal ditolak.
+- [x] Kecepatan akselerasi menerima batas bawah `-1`.
+- [x] Kecepatan akselerasi menerima batas atas `1`.
+- [x] Kecepatan akselerasi dalam rentang menerima spasi di sekeliling nilai.
+- [x] Kecepatan akselerasi di luar rentang/non-finite ditolak; profil flat/adaptive menerima kapitalisasi dan spasi, profil lain ditolak.
 
 ## Catatan status yang belum selesai
 

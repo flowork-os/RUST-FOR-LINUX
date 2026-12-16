@@ -246,8 +246,23 @@ fn input_bool_setting(name: &str) -> Option<bool> {
 }
 
 fn parse_input_i32(value: &str, min: i32, max: i32) -> Option<i32> {
-    let parsed = value.parse::<i32>().ok()?;
+    let parsed = value.trim().parse::<i32>().ok()?;
     (min..=max).contains(&parsed).then_some(parsed)
+}
+
+#[cfg(feature = "drm")]
+fn parse_pointer_accel_speed(value: &str) -> Option<f64> {
+    let speed = value.trim().parse::<f64>().ok()?;
+    (-1.0..=1.0).contains(&speed).then_some(speed)
+}
+
+#[cfg(feature = "drm")]
+fn parse_pointer_accel_profile(value: &str) -> Option<AccelProfile> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "flat" => Some(AccelProfile::Flat),
+        "adaptive" => Some(AccelProfile::Adaptive),
+        _ => None,
+    }
 }
 
 fn input_i32_setting(name: &str, default: i32, min: i32, max: i32) -> i32 {
@@ -298,25 +313,18 @@ fn configure_libinput_device(device: &mut LibinputDevice) {
 
     if device.has_capability(DeviceCapability::Pointer) && device.config_accel_is_available() {
         if let Ok(value) = std::env::var("FLOWORK_POINTER_ACCEL_SPEED") {
-            match value.parse::<f64>() {
-                Ok(speed) if (-1.0..=1.0).contains(&speed) => {
-                    let result = device.config_accel_set_speed(speed);
-                    log_device_config_result(device, "pointer acceleration speed", result);
-                }
-                _ => warn!(
-                    "Ignoring invalid FLOWORK_POINTER_ACCEL_SPEED={value:?}; expected -1..=1."
-                ),
+            if let Some(speed) = parse_pointer_accel_speed(&value) {
+                let result = device.config_accel_set_speed(speed);
+                log_device_config_result(device, "pointer acceleration speed", result);
+            } else {
+                warn!("Ignoring invalid FLOWORK_POINTER_ACCEL_SPEED={value:?}; expected -1..=1.");
             }
         }
         if let Ok(value) = std::env::var("FLOWORK_POINTER_ACCEL_PROFILE") {
-            let profile = match value.trim().to_ascii_lowercase().as_str() {
-                "flat" => Some(AccelProfile::Flat),
-                "adaptive" => Some(AccelProfile::Adaptive),
-                _ => {
-                    warn!("Ignoring invalid FLOWORK_POINTER_ACCEL_PROFILE={value:?}.");
-                    None
-                }
-            };
+            let profile = parse_pointer_accel_profile(&value).or_else(|| {
+                warn!("Ignoring invalid FLOWORK_POINTER_ACCEL_PROFILE={value:?}.");
+                None
+            });
             if let Some(profile) = profile {
                 let result = device.config_accel_set_profile(profile);
                 log_device_config_result(device, "pointer acceleration profile", result);
@@ -4908,17 +4916,48 @@ mod tests {
     #[test]
     #[cfg(feature = "drm")]
     fn parses_libinput_and_keyboard_configuration_settings() {
-        assert_eq!(parse_input_bool("true"), Some(true));
-        assert_eq!(parse_input_bool("OFF"), Some(false));
+        assert_eq!(
+            ["1", "true", "yes", "on"].map(parse_input_bool),
+            [Some(true); 4]
+        );
+        assert_eq!(
+            ["0", "false", "no", "off"].map(parse_input_bool),
+            [Some(false); 4]
+        );
+        assert_eq!(parse_input_bool("  YeS  "), Some(true));
+        assert_eq!(parse_input_bool(" OFF "), Some(false));
         assert_eq!(parse_input_bool("sometimes"), None);
-        assert_eq!(parse_input_i32("30", 0, 1000), Some(30));
+        assert_eq!(parse_input_i32("0", 0, 1000), Some(0));
+        assert_eq!(parse_input_i32("1000", 0, 1000), Some(1000));
+        assert_eq!(parse_input_i32(" 30 ", 0, 1000), Some(30));
         assert_eq!(parse_input_i32("-1", 0, 1000), None);
+        assert_eq!(parse_input_i32("1001", 0, 1000), None);
         assert_eq!(parse_input_i32("not-a-number", 0, 1000), None);
+        assert_eq!(parse_scroll_method("none"), Some(ScrollMethod::NoScroll));
         assert_eq!(
             parse_scroll_method("two-finger"),
             Some(ScrollMethod::TwoFinger)
         );
+        assert_eq!(parse_scroll_method("edge"), Some(ScrollMethod::Edge));
+        assert_eq!(
+            parse_scroll_method("button"),
+            Some(ScrollMethod::OnButtonDown)
+        );
         assert_eq!(parse_scroll_method("invalid"), None);
+        assert_eq!(parse_pointer_accel_speed("-1"), Some(-1.0));
+        assert_eq!(parse_pointer_accel_speed("1"), Some(1.0));
+        assert_eq!(parse_pointer_accel_speed(" 0.25 "), Some(0.25));
+        assert_eq!(parse_pointer_accel_speed("-1.01"), None);
+        assert_eq!(parse_pointer_accel_speed("NaN"), None);
+        assert_eq!(
+            parse_pointer_accel_profile("FLAT"),
+            Some(AccelProfile::Flat)
+        );
+        assert_eq!(
+            parse_pointer_accel_profile(" Adaptive "),
+            Some(AccelProfile::Adaptive)
+        );
+        assert_eq!(parse_pointer_accel_profile("custom"), None);
     }
 
     #[test]

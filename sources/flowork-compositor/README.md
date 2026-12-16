@@ -170,9 +170,12 @@ FLOWORK_POINTER_ACCEL_SPEED=0
 FLOWORK_POINTER_ACCEL_PROFILE=adaptive
 ```
 
-Boolean values accept `true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`.
-Scroll methods are `none`, `two-finger`, `edge`, and `button`; acceleration
-speed must be between -1 and 1, and its profile is `flat` or `adaptive`.
+Boolean values accept `true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`,
+ignoring surrounding whitespace and case. Scroll methods are `none`,
+`two-finger`, `edge`, and `button`; acceleration speed must be finite and
+between -1 and 1, and its profile is `flat` or `adaptive`. The parsers have
+unit coverage for accepted aliases, normalization, bounds, and invalid input;
+this does not verify support on a particular physical device.
 These are session-start/device-add settings, not live settings controls; a UI
 or IPC for changing them in an active session remains unimplemented.
 
