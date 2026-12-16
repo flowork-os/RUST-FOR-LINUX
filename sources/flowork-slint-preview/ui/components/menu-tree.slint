@@ -20,7 +20,7 @@ component CableTrace inherits Rectangle {
         viewbox-width: 2560;
         viewbox-height: 1080;
         fill: transparent;
-        stroke: #38e8ff;
+        stroke: #00f2fe;
         stroke-width: (root.lit ? 9px : 5px) * root.s;
         opacity: root.visible-cable ? (root.lit ? 0.42 : (root.selected ? 0.16 : 0.0)) : 0.0;
 
@@ -60,7 +60,7 @@ component CableTrace inherits Rectangle {
         width: 28px * root.s;
         height: 28px * root.s;
         border-radius: 14px * root.s;
-        background: @radial-gradient(circle, #e6ffffe8 0%, #67f3ff66 48%, #38bdf800 100%);
+        background: @radial-gradient(circle, #e6ffffe8 0%, #67f3ff66 48%, #00f2fe00 100%);
         opacity: (root.visible-cable && root.lit) ? 1.0 : 0.0;
 
         animate opacity { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -162,8 +162,8 @@ component MenuNodeLayer inherits Rectangle {
             viewbox-y: 0;
             viewbox-width: 284;
             viewbox-height: 60;
-            fill: root.is-active ? #67e8f922 : #67e8f914;
-            stroke: root.is-active ? #7eeeffdd : #7eeeff88;
+            fill: root.is-active ? #00ff6622 : #00ff6614;
+            stroke: root.is-active ? #00ff66dd : #00ff6688;
             stroke-width: root.is-active ? (2.2px * root.s) : (1.5px * root.s);
             opacity: (root.menu-open && (root.is-active || root.is-hovered)) ? 1.0 : 0.0;
 
@@ -313,7 +313,7 @@ export component MenuTree inherits Rectangle {
         width: 64px * root.s;
         height: 64px * root.s;
         border-radius: 32px * root.s;
-        background: @radial-gradient(circle, #ecffffe0 0%, #5ef2ff66 48%, #38bdf800 100%);
+        background: @radial-gradient(circle, #ecffffe0 0%, #5ef2ff66 48%, #00f2fe00 100%);
         opacity: root.any-hovered ? 1.0 : (root.menu-open ? 0.35 : 0.72);
 
         animate opacity { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -329,7 +329,7 @@ export component MenuTree inherits Rectangle {
         viewbox-width: 44;
         viewbox-height: 48;
         fill: #0c1f30dd;
-        stroke: (hub-ta.has-hover || !root.menu-open) ? #7eeeff : #67e8f999;
+        stroke: (hub-ta.has-hover || !root.menu-open) ? #00ff66 : #00ff6699;
         stroke-width: (hub-ta.has-hover ? 2.6px : 1.8px) * root.s;
 
         MoveTo { x: 22; y: 2; }

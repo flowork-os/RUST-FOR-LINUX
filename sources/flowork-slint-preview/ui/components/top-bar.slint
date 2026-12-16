@@ -6,7 +6,7 @@ component RadialPowerNode inherits Rectangle {
     in property <float> s: 1.0;
     in property <bool> open: false;
     in property <string> label;
-    in property <color> accent: #38e8ff;
+    in property <color> accent: #00f2fe;
     in property <length> cx;
     in property <length> cy;
     in property <length> btn-w: 132px;
@@ -109,7 +109,7 @@ export component TopBar inherits Rectangle {
         viewbox-y: 0;
         viewbox-width: 2560;
         viewbox-height: 112;
-        fill: @linear-gradient(180deg, #0b1420ee 0%, #09111bcc 100%);
+        fill: @linear-gradient(180deg, #161b22ee 0%, #0d1117cc 100%);
         stroke: #6eb8dc55;
         stroke-width: 1.4px * root.s;
 
@@ -266,7 +266,7 @@ export component TopBar inherits Rectangle {
             viewbox-width: 440;
             viewbox-height: 232;
             fill: transparent;
-            stroke: #67e8f966;
+            stroke: #00ff6666;
             stroke-width: 1.8px * root.s;
             opacity: root.power-menu-open ? 1.0 : 0.0;
 
@@ -288,7 +288,7 @@ export component TopBar inherits Rectangle {
             s: root.s;
             open: root.power-menu-open;
             label: "Restart";
-            accent: #38e8ff;
+            accent: #00f2fe;
             cx: 220px;
             cy: 72px;
             btn-w: 132px;
@@ -357,7 +357,7 @@ export component TopBar inherits Rectangle {
             viewbox-width: 88;
             viewbox-height: 88;
             fill: @linear-gradient(145deg, #1a2d40e8 0%, #0b1622f0 100%);
-            stroke: (logo-touch.has-hover || root.power-menu-open) ? #7eeeff : #7ac8e8aa;
+            stroke: (logo-touch.has-hover || root.power-menu-open) ? #00ff66 : #00f2feaa;
             stroke-width: (root.power-menu-open ? 2.8px : 2.2px) * root.s;
 
             animate stroke { duration: 180ms; easing: ease-out; }
@@ -407,9 +407,9 @@ export component TopBar inherits Rectangle {
         width: 304px * root.s;
         height: 164px * root.s;
         border-radius: 12px * root.s;
-        background: #0b1724f5;
+        background: #161b22f5;
         border-width: 1px;
-        border-color: #7ac8e866;
+        border-color: #00f2fe66;
         drop-shadow-blur: 18px * root.s;
         drop-shadow-color: #000000aa;
 
@@ -442,11 +442,11 @@ export component TopBar inherits Rectangle {
                 width: parent.width;
                 height: 34px * root.s;
                 border-radius: 6px * root.s;
-                background: wifi-toggle-touch.has-hover ? #67e8f944 : #193246;
+                background: wifi-toggle-touch.has-hover ? #00ff6644 : #1c2128;
 
                 Text {
                     text: root.wifi-enabled ? "Turn Wi-Fi off" : "Turn Wi-Fi on";
-                    color: #d7ecfa;
+                    color: #e6edf3;
                     font-size: 11.5px * root.s;
                     font-weight: 600;
                     horizontal-alignment: center;
@@ -468,9 +468,9 @@ export component TopBar inherits Rectangle {
         width: 304px * root.s;
         height: 170px * root.s;
         border-radius: 12px * root.s;
-        background: #0b1724f5;
+        background: #161b22f5;
         border-width: 1px;
-        border-color: #7ac8e866;
+        border-color: #00f2fe66;
         drop-shadow-blur: 18px * root.s;
         drop-shadow-color: #000000aa;
 
@@ -508,11 +508,11 @@ export component TopBar inherits Rectangle {
                 width: parent.width;
                 height: 32px * root.s;
                 border-radius: 6px * root.s;
-                background: mute-touch.has-hover ? #67e8f944 : #193246;
+                background: mute-touch.has-hover ? #00ff6644 : #1c2128;
 
                 Text {
                     text: root.audio-muted ? "Unmute" : "Mute";
-                    color: #d7ecfa;
+                    color: #e6edf3;
                     font-size: 11.5px * root.s;
                     font-weight: 600;
                     horizontal-alignment: center;
@@ -547,7 +547,7 @@ export component TopBar inherits Rectangle {
             width: 38px * root.s;
             height: 38px * root.s;
             border-radius: 6px * root.s;
-            background: wifi-ta.has-hover ? #67e8f922 : transparent;
+            background: wifi-ta.has-hover ? #00ff6622 : transparent;
 
             Path {
                 x: 7px * root.s;
@@ -558,7 +558,7 @@ export component TopBar inherits Rectangle {
                 viewbox-y: 0;
                 viewbox-width: 24;
                 viewbox-height: 24;
-                stroke: root.wifi-enabled ? #d7ecfa : #64748b;
+                stroke: root.wifi-enabled ? #e6edf3 : #64748b;
                 stroke-width: 2px * root.s;
                 fill: transparent;
 
@@ -576,7 +576,7 @@ export component TopBar inherits Rectangle {
                 width: 4px * root.s;
                 height: 4px * root.s;
                 border-radius: 2px * root.s;
-                background: root.wifi-enabled ? #d7ecfa : #64748b;
+                background: root.wifi-enabled ? #e6edf3 : #64748b;
             }
 
             wifi-ta := TouchArea {
@@ -594,7 +594,7 @@ export component TopBar inherits Rectangle {
             width: 38px * root.s;
             height: 38px * root.s;
             border-radius: 6px * root.s;
-            background: vol-ta.has-hover ? #67e8f922 : transparent;
+            background: vol-ta.has-hover ? #00ff6622 : transparent;
 
             Path {
                 x: 7px * root.s;
@@ -605,7 +605,7 @@ export component TopBar inherits Rectangle {
                 viewbox-y: 0;
                 viewbox-width: 24;
                 viewbox-height: 24;
-                fill: root.audio-muted ? #64748b : #d7ecfa;
+                fill: root.audio-muted ? #64748b : #e6edf3;
 
                 MoveTo { x: 3; y: 9; }
                 LineTo { x: 8; y: 9; }
@@ -625,7 +625,7 @@ export component TopBar inherits Rectangle {
                 viewbox-y: 0;
                 viewbox-width: 24;
                 viewbox-height: 24;
-                stroke: #d7ecfa;
+                stroke: #e6edf3;
                 stroke-width: 2px * root.s;
                 fill: transparent;
 
@@ -648,9 +648,9 @@ export component TopBar inherits Rectangle {
                 width: 334px * root.s;
                 height: 34px * root.s;
                 border-radius: 7px * root.s;
-                background: #0b1724f5;
+                background: #161b22f5;
                 border-width: 1px;
-                border-color: root.screenshot-status-is-error ? #fb7185aa : #67e8f977;
+                border-color: root.screenshot-status-is-error ? #fb7185aa : #00ff6677;
                 clip: true;
 
                 Text {
@@ -670,7 +670,7 @@ export component TopBar inherits Rectangle {
             width: 38px * root.s;
             height: 38px * root.s;
             border-radius: 6px * root.s;
-            background: screenshot-touch.has-hover ? #67e8f922 : transparent;
+            background: screenshot-touch.has-hover ? #00ff6622 : transparent;
 
             Image {
                 x: (parent.width - 22px * root.s) / 2;

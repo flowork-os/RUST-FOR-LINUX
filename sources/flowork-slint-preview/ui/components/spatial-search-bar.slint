@@ -33,7 +33,7 @@ export component SpatialSearchBar inherits Rectangle {
         border-width: 1.5px * root.s;
         border-color: (search-input.has-focus || bar-hover.has-hover) ? #7ef3ffcc : #67d4f255;
         drop-shadow-blur: (search-input.has-focus || bar-hover.has-hover) ? 34px * root.s : 22px * root.s;
-        drop-shadow-color: (search-input.has-focus || bar-hover.has-hover) ? #38bdf866 : #0ea5e922;
+        drop-shadow-color: (search-input.has-focus || bar-hover.has-hover) ? #00f2fe66 : #0ea5e922;
 
         animate border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
@@ -47,7 +47,7 @@ export component SpatialSearchBar inherits Rectangle {
             border-radius: 42px * root.s;
             background: @linear-gradient(180deg, #1b2d3ed0 0%, #101d2be0 100%);
             border-width: 1px * root.s;
-            border-color: (search-input.has-focus || bar-hover.has-hover) ? #93e7ff77 : #93d7f044;
+            border-color: (search-input.has-focus || bar-hover.has-hover) ? #00f2fe77 : #00f2fe44;
 
             animate border-color { duration: 220ms; easing: ease-out; }
         }
@@ -101,7 +101,7 @@ export component SpatialSearchBar inherits Rectangle {
             font-size: 24px * root.s;
             vertical-alignment: center;
             single-line: true;
-            selection-background-color: #38bdf866;
+            selection-background-color: #00f2fe66;
             selection-foreground-color: #ffffff;
 
             edited => {
@@ -136,7 +136,7 @@ export component SpatialSearchBar inherits Rectangle {
         border-radius: 16px * root.s;
         background: #0a1522f2;
         border-width: root.show-dropdown ? 1px * root.s : 0px;
-        border-color: #67e8f94c;
+        border-color: #00ff664c;
         drop-shadow-blur: (root.show-dropdown ? 28px : 0px) * root.s;
         drop-shadow-color: #020810cc;
         clip: true;
@@ -172,7 +172,7 @@ export component SpatialSearchBar inherits Rectangle {
                 for app[idx] in root.results : Rectangle {
                     height: 54px * root.s;
                     border-radius: 10px * root.s;
-                    background: (idx == root.selected-index || row-ta.has-hover) ? #67e8f924 : transparent;
+                    background: (idx == root.selected-index || row-ta.has-hover) ? #00ff6624 : transparent;
 
                     animate background { duration: 160ms; easing: ease-out; }
 

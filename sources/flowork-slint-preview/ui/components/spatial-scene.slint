@@ -27,7 +27,7 @@ export component SpatialLayerItem inherits Rectangle {
         width: root.glow-w * root.s;
         height: root.glow-h * root.s;
         border-radius: (min(root.glow-w, root.glow-h) / 2) * root.s;
-        background: @radial-gradient(circle, #67e8f955 0%, #38bdf822 45%, #0ea5e900 72%);
+        background: @radial-gradient(circle, #00ff6655 0%, #00f2fe22 45%, #0ea5e900 72%);
         opacity: ta.has-hover ? 1.0 : 0.0;
 
         animate opacity { duration: 150ms; easing: ease-out; }
@@ -89,7 +89,7 @@ component FiberCableStrand inherits Rectangle {
     in property <float> y1;
     in property <float> spark-x;
     in property <float> spark-y;
-    in property <color> glow-color: #38e8ff;
+    in property <color> glow-color: #00f2fe;
     in property <color> core-color: #e8ffff;
 
     property <bool> lit: ta-mid.has-hover || ta-start.has-hover || ta-end.has-hover;
@@ -285,11 +285,11 @@ export component SpatialScene inherits Rectangle {
     // 8 Individual Center Optical Fiber Strands (one-by-one hover illumination)
     FiberCableStrand {
         s: root.s; x0: 610; y0: 636; cx1: 760; cy1: 696; cx2: 980; cy2: 692; x1: 1105; y1: 586;
-        spark-x: 890; spark-y: 676; glow-color: #38e8ff; core-color: #d8ffff;
+        spark-x: 890; spark-y: 676; glow-color: #00f2fe; core-color: #d8ffff;
     }
     FiberCableStrand {
         s: root.s; x0: 745; y0: 608; cx1: 895; cy1: 656; cx2: 1068; cy2: 644; x1: 1152; y1: 586;
-        spark-x: 1020; spark-y: 636; glow-color: #38e8ff; core-color: #d8ffff;
+        spark-x: 1020; spark-y: 636; glow-color: #00f2fe; core-color: #d8ffff;
     }
     FiberCableStrand {
         s: root.s; x0: 1185; y0: 586; cx1: 1140; cy1: 668; cx2: 1045; cy2: 735; x1: 912; y1: 774;
@@ -297,15 +297,15 @@ export component SpatialScene inherits Rectangle {
     }
     FiberCableStrand {
         s: root.s; x0: 1226; y0: 586; cx1: 1208; cy1: 682; cx2: 1365; cy2: 778; x1: 1685; y1: 868;
-        spark-x: 1356; spark-y: 748; glow-color: #38e8ff; core-color: #e8ffff;
+        spark-x: 1356; spark-y: 748; glow-color: #00f2fe; core-color: #e8ffff;
     }
     FiberCableStrand {
         s: root.s; x0: 1272; y0: 586; cx1: 1265; cy1: 664; cx2: 1440; cy2: 752; x1: 1768; y1: 842;
-        spark-x: 1475; spark-y: 748; glow-color: #67e8f9; core-color: #f0ffff;
+        spark-x: 1475; spark-y: 748; glow-color: #00ff66; core-color: #f0ffff;
     }
     FiberCableStrand {
         s: root.s; x0: 1322; y0: 586; cx1: 1368; cy1: 654; cx2: 1580; cy2: 738; x1: 1898; y1: 816;
-        spark-x: 1588; spark-y: 732; glow-color: #38bdf8; core-color: #e0f7ff;
+        spark-x: 1588; spark-y: 732; glow-color: #00f2fe; core-color: #e0f7ff;
     }
     FiberCableStrand {
         s: root.s; x0: 1692; y0: 766; cx1: 1802; cy1: 800; cx2: 1922; cy2: 828; x1: 2048; y1: 852;

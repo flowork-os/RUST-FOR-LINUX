@@ -25,7 +25,7 @@ Build desktop target hanya menyertakan jalur native Wayland.
 | Area | Status yang dapat dinyatakan |
 |---|---|
 | Compositor | Source Rust/Smithay tersedia. Cargo hanya mengekspos backend DRM; fitur Winit/XWayland tidak tersedia untuk build standar. Screencopy memiliki unit test, tetapi klien screencopy live belum diuji. |
-| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Seluruh 64 unit test lulus; aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
+| Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Seluruh 64 unit test lulus; aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
 | wgpu | Feature Slint `renderer-wgpu` bersifat opt-in. Build dan smoke test singkat pernah lolos. Tes TTY1 300 detik menggunakan shell dari build wgpu, tetapi visual, input, presentasi, dan multi-window belum tervalidasi. |
 | Kernel | Source Linux/Rust-for-Linux menjadi dasar pekerjaan kernel. ISO builder yang sekarang digunakan masih mengambil kernel/initrd dari host; kernel mandiri hasil integrasi Rust belum dibuktikan sebagai kernel boot ISO. |
 | MrFlow | Runtime prebuilt tersedia. Source engine Rust canonical tidak tersedia di workspace ini, jadi jangan menyebut engine tersebut dibangun dari source di sini. |

@@ -86,9 +86,12 @@ Kontrol Chats/Connector/Voice/New, judul `Session: ...`, dan notifikasi disembun
 saat panel riwayat ditutup, sedangkan input ringkas untuk membuka chat kembali tetap
 tersedia. Panel atas dan chat lama disembunyikan agar tidak menimpa tema.
 
-Tema Spatial menjadi acuan visual utama shell. Palet midnight-blue/cyan dan
-tipografi bersama didefinisikan di `ui/theme.slint`, lalu dipakai oleh
-permukaan shell seperti file manager, menu kontekstual, status, dan dialog.
+Tema native Slint mengikuti palette Flowork-Spatial yang aktif di TTY3:
+latar `#0d1117`, permukaan `#161b22`/`#1c2128`, teks `#e6edf3`, aksen hijau
+`#00ff66`, dan cyan `#00f2fe`. Tipografi memakai Inter, dengan token bersama
+di `../flowork-theme/slint/theme.slint`; semua permukaan utama shell memakai
+token tersebut. Nilai visual ini dicocokkan tanpa memuat theme GTK atau
+menambahkan dependency GTK ke shell.
 
 Backend desktop tetap tersedia; tema visual tidak menjalankan workflow menu.
 Jendela preview tetap dikelola oleh compositor yang sedang digunakan.

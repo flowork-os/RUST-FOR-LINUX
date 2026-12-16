@@ -99,9 +99,9 @@ export component AgentPanel inherits Rectangle {
                 border-radius: 22px * root.s;
                 background: @linear-gradient(180deg, FloworkTheme.surface-card-top 0%, FloworkTheme.surface-card-bot 100%);
                 border-width: 1.4px * root.s;
-                border-color: root.is-illuminated ? #67e8f9cc : #82b5d844;
+                border-color: root.is-illuminated ? #00ff66cc : #30363d44;
                 drop-shadow-blur: root.is-illuminated ? (38px * root.s) : (26px * root.s);
-                drop-shadow-color: root.is-illuminated ? #38bdf855 : #02060cbb;
+                drop-shadow-color: root.is-illuminated ? #00f2fe55 : #02060cbb;
 
                 animate border-color { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
@@ -152,9 +152,9 @@ export component AgentPanel inherits Rectangle {
                 width: 44px * root.s;
                 height: 32px * root.s;
                 border-radius: 8px * root.s;
-                background: close-history-ta.has-hover ? #67e8f928 : #0d182499;
+                background: close-history-ta.has-hover ? #00ff6628 : #1c212899;
                 border-width: 1px * root.s;
-                border-color: close-history-ta.has-hover ? #67e8f9aa : #7da6c444;
+                border-color: close-history-ta.has-hover ? #00ff66aa : #30363d44;
 
                 Path {
                     x: 12px * root.s;
@@ -166,7 +166,7 @@ export component AgentPanel inherits Rectangle {
                     viewbox-width: 20;
                     viewbox-height: 16;
                     fill: transparent;
-                    stroke: close-history-ta.has-hover ? #a5f3fc : #94a3b8;
+                    stroke: close-history-ta.has-hover ? #69ff9c : #e6edf3a6;
                     stroke-width: 2.2px * root.s;
 
                     MoveTo { x: 4; y: 5; }
@@ -190,7 +190,7 @@ export component AgentPanel inherits Rectangle {
                 border-radius: 12px * root.s;
                 background: #14202ed8;
                 border-width: 1px * root.s;
-                border-color: root.is-illuminated ? #67e8f977 : #7da6c444;
+                border-color: root.is-illuminated ? #00ff6677 : #30363d44;
                 clip: true;
 
                 animate border-color { duration: 220ms; easing: ease-out; }
@@ -210,7 +210,7 @@ export component AgentPanel inherits Rectangle {
                         if root.chat-history.length == 0 : Text {
                             width: parent.width;
                             text: "Mulai percakapan dengan Mr. Flow...";
-                            color: #94a3b8;
+                            color: #e6edf3a6;
                             font-family: FloworkTheme.font-body;
                             font-size: 13px * root.s;
                             wrap: word-wrap;
@@ -221,7 +221,7 @@ export component AgentPanel inherits Rectangle {
                             border-radius: 8px * root.s;
                             background: msg.is-user ? #0e2436cc : #19293acc;
                             border-width: 1px * root.s;
-                            border-color: msg.is-user ? #38bdf844 : #7da6c428;
+                            border-color: msg.is-user ? #00f2fe44 : #30363d28;
 
                             VerticalLayout {
                                 padding: 8px * root.s;
@@ -233,7 +233,7 @@ export component AgentPanel inherits Rectangle {
                                     Text {
                                         horizontal-stretch: 1;
                                         text: msg.is-user ? "YOU" : "MR. FLOW";
-                                        color: msg.is-user ? #7eeeff : #94a3b8;
+                                        color: msg.is-user ? #00ff66 : #e6edf3a6;
                                         font-family: FloworkTheme.font-ui;
                                         font-size: 10px * root.s;
                                         font-weight: 700;
@@ -250,7 +250,7 @@ export component AgentPanel inherits Rectangle {
                                 if msg.attachment-label != "" : Text {
                                     width: parent.width;
                                     text: "Lampiran: " + msg.attachment-label;
-                                    color: #67e8f9;
+                                    color: #00ff66;
                                     font-family: FloworkTheme.font-ui;
                                     font-size: 10px * root.s;
                                     wrap: word-wrap;
@@ -268,7 +268,7 @@ export component AgentPanel inherits Rectangle {
                                 if msg.checklist-text != "" : Text {
                                     width: parent.width;
                                     text: msg.checklist-text;
-                                    color: #a5f3fc;
+                                    color: #69ff9c;
                                     font-family: FloworkTheme.font-body;
                                     font-size: 11px * root.s;
                                     wrap: word-wrap;
@@ -287,7 +287,7 @@ export component AgentPanel inherits Rectangle {
                                         Text {
                                             width: parent.width;
                                             text: msg.activity-text;
-                                            color: #67e8f9;
+                                            color: #00ff66;
                                             font-family: FloworkTheme.font-body;
                                             font-size: 10px * root.s;
                                             wrap: word-wrap;
@@ -300,7 +300,7 @@ export component AgentPanel inherits Rectangle {
                                     border-radius: 6px * root.s;
                                     background: #0a111bd9;
                                     border-width: 1px * root.s;
-                                    border-color: #7da6c433;
+                                    border-color: #30363d33;
 
                                     VerticalLayout {
                                         padding: 6px * root.s;
@@ -310,7 +310,7 @@ export component AgentPanel inherits Rectangle {
                                             Text {
                                                 horizontal-stretch: 1;
                                                 text: msg.code-lang == "" ? "CODE" : msg.code-lang;
-                                                color: #94a3b8;
+                                                color: #e6edf3a6;
                                                 font-family: FloworkTheme.font-ui;
                                                 font-size: 9px * root.s;
                                             }
@@ -319,13 +319,13 @@ export component AgentPanel inherits Rectangle {
                                                 width: 42px * root.s;
                                                 height: 20px * root.s;
                                                 border-radius: 4px * root.s;
-                                                background: copy-code-ta.has-hover ? #67e8f933 : #67e8f914;
+                                                background: copy-code-ta.has-hover ? #00ff6633 : #00ff6614;
 
                                                 Text {
                                                     width: parent.width;
                                                     height: parent.height;
                                                     text: "Copy";
-                                                    color: #7eeeff;
+                                                    color: #00ff66;
                                                     font-family: FloworkTheme.font-ui;
                                                     font-size: 10px * root.s;
                                                     horizontal-alignment: center;
@@ -342,7 +342,7 @@ export component AgentPanel inherits Rectangle {
                                         Text {
                                             width: parent.width;
                                             text: msg.code-snippet;
-                                            color: #a5f3fc;
+                                            color: #69ff9c;
                                             font-family: "monospace";
                                             font-size: 10px * root.s;
                                             wrap: word-wrap;
@@ -370,7 +370,7 @@ export component AgentPanel inherits Rectangle {
                             width: 24px * root.s;
                             height: 28px * root.s;
                             border-radius: 6px * root.s;
-                            background: scroll-up-ta.has-hover ? #67e8f933 : #67e8f918;
+                            background: scroll-up-ta.has-hover ? #00ff6633 : #00ff6618;
 
                             Path {
                                 x: 5px * root.s;
@@ -382,7 +382,7 @@ export component AgentPanel inherits Rectangle {
                                 viewbox-width: 16;
                                 viewbox-height: 12;
                                 fill: transparent;
-                                stroke: #7eeeff;
+                                stroke: #00ff66;
                                 stroke-width: 2px * root.s;
                                 MoveTo { x: 2; y: 10; }
                                 LineTo { x: 8; y: 3; }
@@ -405,7 +405,7 @@ export component AgentPanel inherits Rectangle {
                             width: 24px * root.s;
                             height: 28px * root.s;
                             border-radius: 6px * root.s;
-                            background: scroll-down-ta.has-hover ? #67e8f933 : #67e8f918;
+                            background: scroll-down-ta.has-hover ? #00ff6633 : #00ff6618;
 
                             Path {
                                 x: 5px * root.s;
@@ -417,7 +417,7 @@ export component AgentPanel inherits Rectangle {
                                 viewbox-width: 16;
                                 viewbox-height: 12;
                                 fill: transparent;
-                                stroke: #7eeeff;
+                                stroke: #00ff66;
                                 stroke-width: 2px * root.s;
                                 MoveTo { x: 2; y: 2; }
                                 LineTo { x: 8; y: 9; }
@@ -448,9 +448,9 @@ export component AgentPanel inherits Rectangle {
                     Rectangle {
                         height: 30px * root.s;
                         border-radius: 6px * root.s;
-                        background: #0d182499;
+                        background: #1c212899;
                         border-width: 1px * root.s;
-                        border-color: #7da6c444;
+                        border-color: #30363d44;
 
                         if root.history-query == "" : Text {
                             x: 8px * root.s;
@@ -488,7 +488,7 @@ export component AgentPanel inherits Rectangle {
                             if root.chat-sessions.length == 0 : Text {
                                 width: parent.width;
                                 text: "Tidak ada chat yang cocok.";
-                                color: #94a3b8;
+                                color: #e6edf3a6;
                                 font-family: FloworkTheme.font-body;
                                 font-size: 12px * root.s;
                             }
@@ -496,10 +496,10 @@ export component AgentPanel inherits Rectangle {
                             for session in root.chat-sessions : Rectangle {
                                 height: 35px * root.s;
                                 border-radius: 6px * root.s;
-                                background: session.active ? #67e8f91c
-                                    : session-row-ta.has-hover ? #67e8f910 : transparent;
+                                background: session.active ? #00ff661c
+                                    : session-row-ta.has-hover ? #00ff6610 : transparent;
                                 border-width: session.active ? 1px * root.s : 0px;
-                                border-color: #67e8f955;
+                                border-color: #00ff6655;
 
                                 HorizontalLayout {
                                     padding-left: 8px * root.s;
@@ -518,7 +518,7 @@ export component AgentPanel inherits Rectangle {
                                             Text {
                                                 width: parent.width;
                                                 text: session.title;
-                                                color: session.active ? #eaf5ff : #cbd5e1;
+                                                color: session.active ? #e6edf3 : #e6edf3;
                                                 font-family: FloworkTheme.font-ui;
                                                 font-size: 11px * root.s;
                                                 font-weight: session.active ? 600 : 400;
@@ -552,7 +552,7 @@ export component AgentPanel inherits Rectangle {
                                             width: parent.width;
                                             height: parent.height;
                                             text: "×";
-                                            color: delete-session-ta.has-hover ? #fca5a5 : #94a3b8;
+                                            color: delete-session-ta.has-hover ? #fca5a5 : #e6edf3a6;
                                             font-family: FloworkTheme.font-ui;
                                             font-size: 16px * root.s;
                                             horizontal-alignment: center;
@@ -611,13 +611,13 @@ export component AgentPanel inherits Rectangle {
             width: 54px * root.s;
             height: 28px * root.s;
             border-radius: 6px * root.s;
-            background: sessions-toggle-ta.has-hover || root.sessions-open ? #67e8f92a : #67e8f910;
+            background: sessions-toggle-ta.has-hover || root.sessions-open ? #00ff662a : #00ff6610;
 
             Text {
                 width: parent.width;
                 height: parent.height;
                 text: root.sessions-open ? "Back" : "Chats";
-                color: #a5f3fc;
+                color: #69ff9c;
                 font-family: FloworkTheme.font-ui;
                 font-size: 10px * root.s;
                 horizontal-alignment: center;
@@ -638,13 +638,13 @@ export component AgentPanel inherits Rectangle {
             width: 78px * root.s;
             height: 28px * root.s;
             border-radius: 6px * root.s;
-            background: connector-menu-ta.has-hover ? #67e8f933 : #67e8f918;
+            background: connector-menu-ta.has-hover ? #00ff6633 : #00ff6618;
 
             Text {
                 width: parent.width;
                 height: parent.height;
                 text: "Connector";
-                color: #7eeeff;
+                color: #00ff66;
                 font-family: FloworkTheme.font-ui;
                 font-size: 9px * root.s;
                 horizontal-alignment: center;
@@ -666,13 +666,13 @@ export component AgentPanel inherits Rectangle {
             width: 54px * root.s;
             height: 28px * root.s;
             border-radius: 6px * root.s;
-            background: root.voice-enabled ? #67e8f933 : (voice-menu-ta.has-hover ? #67e8f918 : transparent);
+            background: root.voice-enabled ? #00ff6633 : (voice-menu-ta.has-hover ? #00ff6618 : transparent);
 
             Text {
                 width: parent.width;
                 height: parent.height;
                 text: root.voice-enabled ? "Voice On" : "Voice";
-                color: #7eeeff;
+                color: #00ff66;
                 font-family: FloworkTheme.font-ui;
                 font-size: 10px * root.s;
                 horizontal-alignment: center;
@@ -694,13 +694,13 @@ export component AgentPanel inherits Rectangle {
             width: 60px * root.s;
             height: 28px * root.s;
             border-radius: 6px * root.s;
-            background: new-chat-ta.has-hover ? #67e8f933 : #67e8f918;
+            background: new-chat-ta.has-hover ? #00ff6633 : #00ff6618;
 
             Text {
                 width: parent.width;
                 height: parent.height;
                 text: "+ New";
-                color: #7eeeff;
+                color: #00ff66;
                 font-family: FloworkTheme.font-ui;
                 font-size: 10px * root.s;
                 font-weight: 600;
@@ -737,7 +737,7 @@ export component AgentPanel inherits Rectangle {
         width: 440px * root.s;
         height: 24px * root.s;
         text: "Attached: " + root.attachment-label;
-        color: #67e8f9;
+        color: #00ff66;
         font-family: FloworkTheme.font-ui;
         font-size: 10px * root.s;
         vertical-alignment: center;
@@ -753,9 +753,9 @@ export component AgentPanel inherits Rectangle {
         border-radius: 18px * root.s;
         background: @linear-gradient(180deg, #162434dd 0%, #0b141ef0 100%);
         border-width: 1.4px * root.s;
-        border-color: root.is-illuminated ? #67e8f9cc : #82b5d844;
+        border-color: root.is-illuminated ? #00ff66cc : #30363d44;
         drop-shadow-blur: root.is-illuminated ? (32px * root.s) : (20px * root.s);
-        drop-shadow-color: root.is-illuminated ? #38bdf855 : #02060cbb;
+        drop-shadow-color: root.is-illuminated ? #00f2fe55 : #02060cbb;
         opacity: root.chat-history-open ? 0.0 : 1.0;
 
         animate opacity { duration: 260ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -767,7 +767,7 @@ export component AgentPanel inherits Rectangle {
             width: parent.width - 32px * root.s;
             height: 36px * root.s;
             border-radius: 9px * root.s;
-            background: open-strip-ta.has-hover ? #67e8f91c : transparent;
+            background: open-strip-ta.has-hover ? #00ff661c : transparent;
 
             Rectangle {
                 x: 10px * root.s;
@@ -775,7 +775,7 @@ export component AgentPanel inherits Rectangle {
                 width: 10px * root.s;
                 height: 10px * root.s;
                 border-radius: 5px * root.s;
-                background: root.is-illuminated ? #7eeeff : #38bdf8;
+                background: root.is-illuminated ? #00ff66 : #00f2fe;
             }
 
             Text {
@@ -783,7 +783,7 @@ export component AgentPanel inherits Rectangle {
                 y: 0px;
                 height: 100%;
                 text: "MR. FLOW  ·  Histori Chat";
-                color: root.is-illuminated ? #eaf5ff : #cbd5e1;
+                color: root.is-illuminated ? #e6edf3 : #e6edf3;
                 font-family: FloworkTheme.font-ui;
                 font-size: 16px * root.s;
                 font-weight: 600;
@@ -800,7 +800,7 @@ export component AgentPanel inherits Rectangle {
                 viewbox-width: 20;
                 viewbox-height: 16;
                 fill: transparent;
-                stroke: open-strip-ta.has-hover ? #7eeeff : #94a3b8;
+                stroke: open-strip-ta.has-hover ? #00ff66 : #e6edf3a6;
                 stroke-width: 2.2px * root.s;
 
                 MoveTo { x: 4; y: 11; }
@@ -835,7 +835,7 @@ export component AgentPanel inherits Rectangle {
         border-radius: 9px * root.s;
         background: #121e2b;
         border-width: cmd-input.has-focus ? (1.2px * root.s) : 0px;
-        border-color: #67e8f9aa;
+        border-color: #00ff66aa;
 
         if root.command-text == "" : Text {
             x: 14px * root.s;
@@ -860,7 +860,7 @@ export component AgentPanel inherits Rectangle {
             font-size: 15px * root.s;
             vertical-alignment: center;
             single-line: true;
-            selection-background-color: #38bdf866;
+            selection-background-color: #00f2fe66;
             selection-foreground-color: #ffffff;
 
             accepted => {
@@ -875,7 +875,7 @@ export component AgentPanel inherits Rectangle {
             width: 34px * root.s;
             height: 34px * root.s;
             border-radius: 6px * root.s;
-            background: root.has-attachment ? #67e8f933 : (attachment-ta.has-hover ? #67e8f918 : transparent);
+            background: root.has-attachment ? #00ff6633 : (attachment-ta.has-hover ? #00ff6618 : transparent);
 
             Path {
                 x: 8px * root.s;
@@ -887,7 +887,7 @@ export component AgentPanel inherits Rectangle {
                 viewbox-width: 20;
                 viewbox-height: 24;
                 fill: transparent;
-                stroke: root.has-attachment ? #7eeeff : #94a3b8;
+                stroke: root.has-attachment ? #00ff66 : #e6edf3a6;
                 stroke-width: 2px * root.s;
 
                 MoveTo { x: 7; y: 17; }
@@ -911,7 +911,7 @@ export component AgentPanel inherits Rectangle {
             width: 34px * root.s;
             height: 34px * root.s;
             border-radius: 6px * root.s;
-            background: screenshot-ta.has-hover ? #67e8f933 : #67e8f918;
+            background: screenshot-ta.has-hover ? #00ff6633 : #00ff6618;
 
             Path {
                 x: 7px * root.s;
@@ -923,7 +923,7 @@ export component AgentPanel inherits Rectangle {
                 viewbox-width: 24;
                 viewbox-height: 20;
                 fill: transparent;
-                stroke: #94a3b8;
+                stroke: #e6edf3a6;
                 stroke-width: 2px * root.s;
 
                 MoveTo { x: 3; y: 5; }
@@ -950,7 +950,7 @@ export component AgentPanel inherits Rectangle {
             width: 34px * root.s;
             height: 34px * root.s;
             border-radius: 6px * root.s;
-            background: root.chat-history-open ? #67e8f92a : (history-toggle-ta.has-hover ? #67e8f918 : transparent);
+            background: root.chat-history-open ? #00ff662a : (history-toggle-ta.has-hover ? #00ff6618 : transparent);
 
             animate background { duration: 160ms; easing: ease-out; }
 
@@ -963,7 +963,7 @@ export component AgentPanel inherits Rectangle {
                 viewbox-y: 0;
                 viewbox-width: 20;
                 viewbox-height: 18;
-                stroke: root.chat-history-open ? #7eeeff : #94a3b8;
+                stroke: root.chat-history-open ? #00ff66 : #e6edf3a6;
                 stroke-width: 2px * root.s;
                 fill: transparent;
 
@@ -990,7 +990,7 @@ export component AgentPanel inherits Rectangle {
             width: 34px * root.s;
             height: 34px * root.s;
             border-radius: 6px * root.s;
-            background: send-ta.has-hover ? #67e8f933 : #67e8f918;
+            background: send-ta.has-hover ? #00ff6633 : #00ff6618;
 
             animate background { duration: 160ms; easing: ease-out; }
 
@@ -1003,7 +1003,7 @@ export component AgentPanel inherits Rectangle {
                 viewbox-y: 0;
                 viewbox-width: 24;
                 viewbox-height: 24;
-                stroke: #7eeeff;
+                stroke: #00ff66;
                 stroke-width: 1.8px * root.s;
                 fill: transparent;
 
