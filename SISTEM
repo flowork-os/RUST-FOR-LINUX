@@ -153,8 +153,36 @@ meliputi graph crate Rust aktif, bukan paket host/runtime atau dependency ISO.
 
 - [x] `cargo check --locked --features drm` dan `cargo test --locked --features drm` pada compositor lulus (25/25, diverifikasi ulang 2026-12-16). Kode `zwp_primary_selection_v1` terdaftar dan terkompilasi; tes input menguji parsing konfigurasi, bukan perilaku semua perangkat atau sesi client Wayland live. Siklus indeks MRU Alt+Tab dan encoding state foreign-toplevel juga diuji unit-level; integrasi keyboard/protokol live masih tertunda.
 - [x] Tes screencopy compositor lulus (25/25 suite DRM, diverifikasi ulang 2026-12-16), mencakup clipping/scaling, konversi ARGB/XRGB, dan penolakan stride tidak valid. Tes ini unit-level; tes client screencopy live di DRM masih tertunda.
-- [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus; kedua suite renderer default dan `renderer-wgpu` masing-masing lulus 162/162 (diverifikasi ulang 2026-12-16). Cakupan termasuk launcher Wayland-only, parsing field code `.desktop`, fondasi parser metrik Task Manager, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.
-- [x] Parser status sistem lulus sebagai bagian dari 162 tes shell pada renderer default dan `renderer-wgpu`: baterai, status konektivitas NetworkManager, Wi-Fi radio, output pactl, dan batas volume. Ini tidak membuktikan integrasi D-Bus, PipeWire, atau kontrol hardware.
+- [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus; kedua suite renderer default dan `renderer-wgpu` masing-masing lulus 178/178 (diverifikasi ulang 2026-12-16). Cakupan termasuk launcher Wayland-only, parsing field code `.desktop`, fondasi parser metrik Task Manager, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.
+- [x] Parser status sistem mencakup baterai, konektivitas NetworkManager, Wi-Fi radio, output pactl, dan batas volume pada renderer default dan `renderer-wgpu`. Tes parser/argv ini tidak membuktikan integrasi D-Bus, PipeWire, daemon live, atau kontrol hardware.
+
+### Network dan audio — 20 kontrak unit terverifikasi
+
+Kontrak ini menguji parser status dan argv perintah `nmcli`/`pactl` dengan
+executable fixture, tanpa mengubah status audio atau radio host. Integrasi
+daemon live, pilihan/pergantian perangkat, notifikasi real-time, dan eksekusi
+kontrol pada worker UI tetap belum diverifikasi.
+
+- [x] Status konektivitas `full` dipetakan sebagai internet terhubung.
+- [x] Status `limited` dibedakan dari konektivitas penuh.
+- [x] Status `portal` dilaporkan sebagai captive portal.
+- [x] Status `none` dilaporkan sebagai terputus.
+- [x] Status `unknown` tetap ditandai tidak tersedia, bukan terhubung.
+- [x] Nilai konektivitas yang malformed ditolak.
+- [x] Radio Wi-Fi `enabled` dipetakan aktif.
+- [x] Radio Wi-Fi `disabled` dipetakan nonaktif.
+- [x] Nilai radio Wi-Fi yang tidak dikenal ditolak.
+- [x] Volume sink multi-channel dirata-ratakan dari persentase channel.
+- [x] Nilai volume hasil parse dibatasi pada rentang 0–100%.
+- [x] Output volume malformed ditolak.
+- [x] Status mute `yes` dipetakan muted.
+- [x] Status mute `no` dipetakan unmuted.
+- [x] Status mute yang malformed ditolak.
+- [x] Permintaan volume negatif ditolak sebelum menjalankan perintah.
+- [x] Permintaan volume di atas 100% ditolak sebelum menjalankan perintah.
+- [x] Batas volume 0% dan 100% menghasilkan argv `pactl` yang tepat.
+- [x] Toggle mute menggunakan argv langsung ke default sink, tanpa shell.
+- [x] Toggle radio Wi-Fi on/off menggunakan argv langsung ke `nmcli`, tanpa shell.
 
 ## Catatan status yang belum selesai
 

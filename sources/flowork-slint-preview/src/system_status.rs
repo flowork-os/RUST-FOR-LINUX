@@ -1,4 +1,5 @@
 use chrono::Local;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -109,18 +110,36 @@ pub fn read_volume_status() -> VolumeStatus {
 }
 
 pub fn set_system_volume(percent: i32) -> Result<(), String> {
+    set_system_volume_with(OsStr::new("pactl"), percent)
+}
+
+fn set_system_volume_with(program: &OsStr, percent: i32) -> Result<(), String> {
     if !(0..=100).contains(&percent) {
         return Err("Volume must be between 0 and 100.".to_string());
     }
-    run_pactl(&["set-sink-volume", "@DEFAULT_SINK@", &format!("{percent}%")])
+    run_pactl_with(
+        program,
+        &["set-sink-volume", "@DEFAULT_SINK@", &format!("{percent}%")],
+    )
 }
 
 pub fn toggle_system_mute() -> Result<(), String> {
-    run_pactl(&["set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+    toggle_system_mute_with(OsStr::new("pactl"))
+}
+
+fn toggle_system_mute_with(program: &OsStr) -> Result<(), String> {
+    run_pactl_with(program, &["set-sink-mute", "@DEFAULT_SINK@", "toggle"])
 }
 
 pub fn set_wifi_radio_enabled(enabled: bool) -> Result<(), String> {
-    run_nmcli(&["radio", "wifi", if enabled { "on" } else { "off" }])
+    set_wifi_radio_enabled_with(OsStr::new("nmcli"), enabled)
+}
+
+fn set_wifi_radio_enabled_with(program: &OsStr, enabled: bool) -> Result<(), String> {
+    run_nmcli_with(
+        program,
+        &["radio", "wifi", if enabled { "on" } else { "off" }],
+    )
 }
 
 fn read_wifi_radio_enabled() -> Result<bool, String> {
@@ -223,27 +242,23 @@ fn unavailable_volume(message: String) -> VolumeStatus {
     }
 }
 
-fn run_pactl(args: &[&str]) -> Result<(), String> {
-    let output = Command::new("pactl")
-        .args(args)
-        .output()
-        .map_err(|error| format!("Could not run pactl: {error}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(command_failure("pactl", &output))
-    }
+fn run_pactl_with(program: &OsStr, args: &[&str]) -> Result<(), String> {
+    run_system_command(program, args, "pactl")
 }
 
-fn run_nmcli(args: &[&str]) -> Result<(), String> {
-    let output = Command::new("nmcli")
+fn run_nmcli_with(program: &OsStr, args: &[&str]) -> Result<(), String> {
+    run_system_command(program, args, "nmcli")
+}
+
+fn run_system_command(program: &OsStr, args: &[&str], command: &str) -> Result<(), String> {
+    let output = Command::new(program)
         .args(args)
         .output()
-        .map_err(|error| format!("Could not run nmcli: {error}"))?;
+        .map_err(|error| format!("Could not run {command}: {error}"))?;
     if output.status.success() {
         Ok(())
     } else {
-        Err(command_failure("nmcli", &output))
+        Err(command_failure(command, &output))
     }
 }
 
@@ -447,7 +462,59 @@ pub fn parse_percent_clamped(raw: &str) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct CommandFixture {
+        root: std::path::PathBuf,
+        program: std::path::PathBuf,
+        arguments: std::path::PathBuf,
+    }
+
+    impl CommandFixture {
+        fn new() -> Self {
+            let unique = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock should be after Unix epoch")
+                .as_nanos();
+            let root = std::env::temp_dir().join(format!(
+                "flowork-system-command-{}-{unique}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&root).expect("create command fixture");
+            let program = root.join("command");
+            let arguments = root.join("arguments");
+            fs::write(
+                &program,
+                format!(
+                    "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
+                    arguments.display()
+                ),
+            )
+            .expect("write command fixture");
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o700))
+                .expect("make command fixture executable");
+            Self {
+                root,
+                program,
+                arguments,
+            }
+        }
+
+        fn recorded_arguments(&self) -> Vec<String> {
+            fs::read_to_string(&self.arguments)
+                .expect("read command arguments")
+                .lines()
+                .map(str::to_string)
+                .collect()
+        }
+    }
+
+    impl Drop for CommandFixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.root).expect("remove command fixture");
+        }
+    }
 
     struct BatteryFixture {
         root: std::path::PathBuf,
@@ -491,47 +558,145 @@ mod tests {
     }
 
     #[test]
-    fn parses_network_manager_connectivity_states() {
+    fn parses_full_network_connectivity() {
         assert_eq!(
             parse_nm_connectivity("full\n"),
             Some((true, "Internet connected".into(), false))
         );
+    }
+
+    #[test]
+    fn parses_limited_network_connectivity() {
+        assert_eq!(
+            parse_nm_connectivity("limited"),
+            Some((false, "Connected, limited internet".into(), false))
+        );
+    }
+
+    #[test]
+    fn parses_portal_network_connectivity() {
         assert_eq!(
             parse_nm_connectivity("portal"),
             Some((false, "Captive portal detected".into(), false))
         );
+    }
+
+    #[test]
+    fn parses_disconnected_network_connectivity() {
+        assert_eq!(
+            parse_nm_connectivity("none"),
+            Some((false, "No internet connection".into(), false))
+        );
+    }
+
+    #[test]
+    fn marks_unknown_network_connectivity_unavailable() {
         assert_eq!(
             parse_nm_connectivity("unknown"),
             Some((false, "Internet status unknown".into(), true))
         );
+    }
+
+    #[test]
+    fn rejects_malformed_network_connectivity() {
         assert_eq!(parse_nm_connectivity("unexpected"), None);
     }
 
     #[test]
-    fn parses_network_manager_wifi_radio_state() {
+    fn parses_enabled_wifi_radio_state() {
         assert_eq!(parse_nm_wifi_radio("enabled\n"), Some(true));
+    }
+
+    #[test]
+    fn parses_disabled_wifi_radio_state() {
         assert_eq!(parse_nm_wifi_radio("disabled"), Some(false));
+    }
+
+    #[test]
+    fn rejects_malformed_wifi_radio_state() {
         assert_eq!(parse_nm_wifi_radio("unknown"), None);
     }
 
     #[test]
-    fn parses_pactl_volume_and_mute_output() {
+    fn averages_default_sink_channel_volumes() {
         assert_eq!(
             parse_pactl_volume(
                 "Volume: front-left: 20316 / 31% / -30.00 dB, front-right: 21626 / 33% / -29.00 dB"
             ),
             Some(32)
         );
+    }
+
+    #[test]
+    fn clamps_parsed_volume_percentages() {
+        assert_eq!(parse_pactl_volume("Volume: 150%"), Some(100));
+        assert_eq!(parse_pactl_volume("Volume: -5%"), Some(0));
+    }
+
+    #[test]
+    fn rejects_malformed_volume_output() {
         assert_eq!(parse_pactl_volume("Volume: invalid"), None);
+    }
+
+    #[test]
+    fn parses_muted_sink_state() {
         assert_eq!(parse_pactl_mute("Mute: yes\n"), Some(true));
+    }
+
+    #[test]
+    fn parses_unmuted_sink_state() {
         assert_eq!(parse_pactl_mute("Mute: no"), Some(false));
+    }
+
+    #[test]
+    fn rejects_malformed_mute_state() {
         assert_eq!(parse_pactl_mute("unknown"), None);
     }
 
     #[test]
-    fn rejects_out_of_range_volume_requests() {
+    fn rejects_negative_volume_requests() {
         assert!(set_system_volume(-1).is_err());
+    }
+
+    #[test]
+    fn rejects_volume_requests_above_one_hundred() {
         assert!(set_system_volume(101).is_err());
+    }
+
+    #[test]
+    fn sets_volume_at_both_valid_boundaries_using_argv() {
+        let fixture = CommandFixture::new();
+        set_system_volume_with(fixture.program.as_os_str(), 0).expect("set zero volume");
+        assert_eq!(
+            fixture.recorded_arguments(),
+            ["set-sink-volume", "@DEFAULT_SINK@", "0%"]
+        );
+
+        set_system_volume_with(fixture.program.as_os_str(), 100).expect("set full volume");
+        assert_eq!(
+            fixture.recorded_arguments(),
+            ["set-sink-volume", "@DEFAULT_SINK@", "100%"]
+        );
+    }
+
+    #[test]
+    fn toggles_mute_using_default_sink_argv() {
+        let fixture = CommandFixture::new();
+        toggle_system_mute_with(fixture.program.as_os_str()).expect("toggle mute");
+        assert_eq!(
+            fixture.recorded_arguments(),
+            ["set-sink-mute", "@DEFAULT_SINK@", "toggle"]
+        );
+    }
+
+    #[test]
+    fn toggles_wifi_radio_using_nmcli_argv() {
+        let fixture = CommandFixture::new();
+        set_wifi_radio_enabled_with(fixture.program.as_os_str(), true).expect("enable Wi-Fi");
+        assert_eq!(fixture.recorded_arguments(), ["radio", "wifi", "on"]);
+
+        set_wifi_radio_enabled_with(fixture.program.as_os_str(), false).expect("disable Wi-Fi");
+        assert_eq!(fixture.recorded_arguments(), ["radio", "wifi", "off"]);
     }
 
     #[test]
