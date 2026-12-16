@@ -46,11 +46,11 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 
 ## Phase 2 — App launcher native Slint
 
-- [ ] Implementasikan `src/apps/launcher.rs`.
-- [ ] Baca entri `.desktop` dari `/usr/share/applications` dan `~/.local/share/applications` memakai `freedesktop-desktop-entry`.
+- [x] Implementasikan launcher native Slint di `src/launcher.rs` dan hubungkan ke UI.
+- [x] Baca entri `.desktop` dari `/usr/share/applications` dan `~/.local/share/applications` dengan parser native tanpa GTK; entri user memiliki precedence.
 - [ ] Resolve ikon SVG/PNG memakai `freedesktop-icons` tanpa dependency GTK.
-- [ ] Saring entri `NoDisplay=true`.
-- [ ] Jalankan aplikasi pilihan sebagai proses detached dengan `WAYLAND_DISPLAY` yang benar dan variabel env pemaksa backend Wayland (`GDK_BACKEND=wayland`, `QT_QPA_PLATFORM=wayland`).
+- [x] Saring entri `NoDisplay=true` dan `Hidden=true`; terima hanya `Type=Application`.
+- [x] Jalankan aplikasi sebagai proses terpisah memakai argv langsung, paksa `GDK_BACKEND=wayland`, hapus `DISPLAY`, dan paksa Chrome memakai Ozone Wayland; nested shell meneruskan `WAYLAND_DISPLAY` aktif.
 - [ ] Uji launcher pada sesi Wayland/DRM dengan aplikasi yang didukung.
 
 ## Phase 3 — File manager native Slint
@@ -103,4 +103,19 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [x] Resolver Home/Desktop/Documents/Downloads/Pictures/Videos/Music membaca XDG `user-dirs.dirs`, memvalidasi ekspansi `$HOME`, dan fallback ke direktori Home; unit test lulus.
 - [x] Watcher `notify` non-recursive menerima filesystem event dan menandai listing untuk refresh; auto-refresh UI/perpindahan direktori di sesi Wayland masih tertunda.
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`; overlay Slint menampilkan jendela yang dipilih. `cargo check --locked --features drm` lulus dan tes DRM lulus 25/25, termasuk uji unit siklus indeks maju/mundur dan encoding state foreign-toplevel. Uji input keyboard serta sesi Wayland/DRM live masih tertunda.
+- [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.
+
+### Launcher — 10 verifikasi
+
+- [x] Allowlist launcher hanya menampilkan aplikasi yang dipilih; tes mencakup daftar allow dan deny.
+- [x] Parser launcher membaca desktop entry dari lokasi user dan system; tes fixture menggunakan kedua direktori.
+- [x] Desktop entry user mengalahkan entry system dengan ID sama; tes memverifikasi entry user dipilih.
+- [x] Entry `NoDisplay=true` dan `Hidden=true` disaring; tes memverifikasi keduanya.
+- [x] Hanya `Type=Application` diterima; tes menolak tipe Link dan tipe yang tidak didefinisikan.
+- [x] Name, Comment, Categories, Exec, dan ID diparse dari group `[Desktop Entry]`; tes memastikan action group tidak bocor.
+- [x] Katalog aplikasi diurutkan deterministik berdasarkan nama; tes membandingkan hasil urutan.
+- [x] Exec ber-quote menjaga argumen yang mengandung spasi dan membuang field code `%F`; tes parser.
+- [x] Exec dengan quote tidak berpasangan atau program kosong ditolak; tes parser.
+- [x] Perintah launcher menjaga executable/argumen sebagai argv terpisah, menghapus `DISPLAY`, mengatur backend Wayland, serta mengganti flag Chrome X11 dengan Ozone Wayland; tes command/env tanpa sesi desktop live.
+
 - [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.

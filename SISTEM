@@ -115,8 +115,8 @@
 
 - [x] `cargo check --locked --features drm` dan `cargo test --locked --features drm` pada compositor lulus (25/25, diverifikasi ulang 2026-12-16). Kode `zwp_primary_selection_v1` terdaftar dan terkompilasi; tes input menguji parsing konfigurasi, bukan perilaku semua perangkat atau sesi client Wayland live. Siklus indeks MRU Alt+Tab dan encoding state foreign-toplevel juga diuji unit-level; integrasi keyboard/protokol live masih tertunda.
 - [x] Tes screencopy compositor lulus (25/25 suite DRM, diverifikasi ulang 2026-12-16), mencakup clipping/scaling, konversi ARGB/XRGB, dan penolakan stride tidak valid. Tes ini unit-level; tes client screencopy live di DRM masih tertunda.
-- [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus (70/70, diverifikasi ulang 2026-12-16), mencakup launcher Wayland-only, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.
-- [x] Parser status sistem lulus sebagai bagian dari 70 tes shell: baterai, status konektivitas NetworkManager, Wi-Fi radio, output pactl, dan batas volume. Ini tidak membuktikan integrasi D-Bus, PipeWire, atau kontrol hardware.
+- [x] `cargo check --locked` dan `cargo test --locked` pada Slint shell lulus (79/79, diverifikasi ulang 2026-12-16), mencakup launcher Wayland-only, pemetaan aksi logind, allowlist aplikasi, file manager, serta tes parser status. Integrasi sesi desktop live masih perlu diverifikasi.
+- [x] Parser status sistem lulus sebagai bagian dari 79 tes shell: baterai, status konektivitas NetworkManager, Wi-Fi radio, output pactl, dan batas volume. Ini tidak membuktikan integrasi D-Bus, PipeWire, atau kontrol hardware.
 
 ## Catatan status yang belum selesai
 

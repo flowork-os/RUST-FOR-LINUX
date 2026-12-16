@@ -74,7 +74,7 @@ fn is_web_browser_alias(app: &AppItem) -> bool {
             .any(|args| args == ["--launch", "WebBrowser"])
 }
 
-fn chromium_nested_args(args: &[String], profile_dir: &Path) -> Vec<String> {
+fn chromium_wayland_args(args: &[String], profile_dir: Option<&Path>) -> Vec<String> {
     let mut nested_args = Vec::with_capacity(args.len() + 3);
     let mut skip_next = false;
 
@@ -84,16 +84,20 @@ fn chromium_nested_args(args: &[String], profile_dir: &Path) -> Vec<String> {
             continue;
         }
 
-        if arg == "--ozone-platform" || arg == "--user-data-dir" {
+        if arg == "--ozone-platform" || (profile_dir.is_some() && arg == "--user-data-dir") {
             skip_next = true;
-        } else if arg.starts_with("--ozone-platform=") || arg.starts_with("--user-data-dir=") {
+        } else if arg.starts_with("--ozone-platform=")
+            || (profile_dir.is_some() && arg.starts_with("--user-data-dir="))
+        {
             continue;
         } else {
             nested_args.push(arg.clone());
         }
     }
 
-    nested_args.push(format!("--user-data-dir={}", profile_dir.display()));
+    if let Some(profile_dir) = profile_dir {
+        nested_args.push(format!("--user-data-dir={}", profile_dir.display()));
+    }
     nested_args.push("--ozone-platform=wayland".into());
     nested_args
 }
@@ -207,32 +211,41 @@ fn application_command(
     nested_wayland_display: Option<&str>,
     nested_app_profile: Option<&Path>,
 ) -> Command {
-    let args = match nested_app_profile {
-        Some(profile_dir) if is_chromium_app(app) => chromium_nested_args(&app.args, profile_dir),
-        Some(profile_dir) if is_vscode_app(app) => vscode_nested_args(&app.args, profile_dir),
-        _ => app.args.clone(),
+    let args = if is_chromium_app(app) {
+        chromium_wayland_args(&app.args, nested_app_profile)
+    } else {
+        match nested_app_profile {
+            Some(profile_dir) if is_vscode_app(app) => vscode_nested_args(&app.args, profile_dir),
+            _ => app.args.clone(),
+        }
     };
     let mut command = Command::new(&app.program);
     command.args(&args);
+    command
+        .env_remove("DISPLAY")
+        .env("GDK_BACKEND", "wayland")
+        .env_remove("QT_QPA_PLATFORM")
+        .env_remove("SDL_VIDEODRIVER");
+    if nested_wayland_display.is_some() || is_vscode_app(app) {
+        command.env("ELECTRON_OZONE_PLATFORM_HINT", "auto");
+    }
 
     if let Some(socket_name) = nested_wayland_display {
-        command
-            .env("WAYLAND_DISPLAY", socket_name)
-            .env_remove("DISPLAY")
-            .env("GDK_BACKEND", "wayland")
-            .env_remove("QT_QPA_PLATFORM")
-            .env_remove("SDL_VIDEODRIVER")
-            .env("ELECTRON_OZONE_PLATFORM_HINT", "auto");
+        command.env("WAYLAND_DISPLAY", socket_name);
     }
 
     command
 }
 
 pub fn load_application_catalog() -> Vec<AppItem> {
+    load_application_catalog_from(desktop_entry_dirs())
+}
+
+fn load_application_catalog_from(directories: impl IntoIterator<Item = PathBuf>) -> Vec<AppItem> {
     let mut apps = Vec::new();
     let mut seen_ids = HashSet::new();
 
-    for dir in desktop_entry_dirs() {
+    for dir in directories {
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -437,6 +450,9 @@ pub fn parse_exec_tokens(exec: &str) -> Option<(String, Vec<String>)> {
             c => current.push(c),
         }
     }
+    if in_single || in_double {
+        return None;
+    }
     if !current.is_empty() {
         tokens.push(current);
     }
@@ -449,6 +465,9 @@ pub fn parse_exec_tokens(exec: &str) -> Option<(String, Vec<String>)> {
 
     let mut iter = cleaned.into_iter();
     let program = iter.next()?;
+    if program.trim().is_empty() {
+        return None;
+    }
     let args: Vec<String> = iter.collect();
     Some((program, args))
 }
@@ -474,6 +493,32 @@ fn map_desktop_category(raw: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after Unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "flowork-launcher-{label}-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("create isolated launcher fixture");
+        path
+    }
+
+    fn write_desktop_entry(directory: &Path, id: &str, content: &str) -> PathBuf {
+        let path = directory.join(format!("{id}.desktop"));
+        fs::write(&path, content).expect("write desktop entry fixture");
+        path
+    }
+
+    fn desktop_entry(name: &str, exec: &str) -> String {
+        format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\nCategories=Development;IDE;\n"
+        )
+    }
 
     #[test]
     fn launcher_allows_only_the_selected_desktop_apps() {
@@ -535,6 +580,166 @@ mod tests {
         let parsed = parse_exec_tokens("/usr/bin/code --new-window %F").expect("should parse");
         assert_eq!(parsed.0, "/usr/bin/code");
         assert_eq!(parsed.1, vec!["--new-window"]);
+    }
+
+    #[test]
+    fn parses_desktop_entry_fields_and_category_from_the_entry_group() {
+        let root = temp_dir("desktop-fields");
+        let path = write_desktop_entry(
+            &root,
+            "code",
+            "[Desktop Action NewWindow]\nName=Wrong\nExec=wrong\n\
+             [Desktop Entry]\nType=Application\nName=Code Editor\nComment=Edit source files\n\
+             Exec=/usr/bin/code --new-window %F\nCategories=Development;IDE;\n\
+             [Desktop Action Open]\nName=Also Wrong\n",
+        );
+
+        let app = parse_desktop_file(&path).expect("parse application desktop entry");
+        assert_eq!(app.id, "code");
+        assert_eq!(app.name, "Code Editor");
+        assert_eq!(app.description, "Edit source files");
+        assert_eq!(app.category, "Developer");
+        assert_eq!(app.program, "/usr/bin/code");
+        assert_eq!(app.args, vec!["--new-window"]);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn excludes_hidden_and_no_display_desktop_entries() {
+        let root = temp_dir("desktop-hidden");
+        let hidden = write_desktop_entry(
+            &root,
+            "code",
+            &format!("{}Hidden=true\n", desktop_entry("Code", "/usr/bin/code")),
+        );
+        let no_display = write_desktop_entry(
+            &root,
+            "google-chrome",
+            &format!(
+                "{}NoDisplay=true\n",
+                desktop_entry("Chrome", "/usr/bin/google-chrome")
+            ),
+        );
+
+        assert!(parse_desktop_file(&hidden).is_none());
+        assert!(parse_desktop_file(&no_display).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn accepts_only_application_type_desktop_entries() {
+        let root = temp_dir("desktop-type");
+        let link = write_desktop_entry(
+            &root,
+            "code",
+            "[Desktop Entry]\nType=Link\nName=Code\nURL=https://example.invalid\n",
+        );
+        let missing_type = write_desktop_entry(
+            &root,
+            "google-chrome",
+            "[Desktop Entry]\nName=Chrome\nExec=/usr/bin/google-chrome\n",
+        );
+
+        assert!(parse_desktop_file(&link).is_none());
+        assert!(parse_desktop_file(&missing_type).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn local_desktop_entries_override_system_entries_and_unapproved_apps_are_filtered() {
+        let root = temp_dir("desktop-precedence");
+        let local = root.join("local");
+        let system = root.join("system");
+        fs::create_dir_all(&local).unwrap();
+        fs::create_dir_all(&system).unwrap();
+        write_desktop_entry(
+            &local,
+            "google-chrome",
+            &desktop_entry("Local Chrome", "chrome"),
+        );
+        write_desktop_entry(
+            &system,
+            "google-chrome",
+            &desktop_entry("System Chrome", "chrome"),
+        );
+        write_desktop_entry(
+            &system,
+            "unapproved",
+            &desktop_entry("Other App", "other-app"),
+        );
+        write_desktop_entry(&system, "ignore.txt", "not a desktop entry");
+
+        let catalog = load_application_catalog_from([local, system]);
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].name, "Local Chrome");
+        assert!(is_approved_launcher_app(&catalog[0]));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn catalog_order_is_stable_by_application_name() {
+        let root = temp_dir("desktop-sort");
+        write_desktop_entry(&root, "google-chrome", &desktop_entry("Zulu", "chrome"));
+        write_desktop_entry(&root, "code", &desktop_entry("alpha", "code"));
+
+        let catalog = load_application_catalog_from([root.clone()]);
+        assert_eq!(
+            catalog
+                .iter()
+                .map(|app| app.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["alpha", "Zulu"]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn parses_quoted_exec_arguments_and_strips_field_codes() {
+        let parsed = parse_exec_tokens("/usr/bin/code --title \"Source Editor\" --new-window %F")
+            .expect("parse quoted Exec command");
+        assert_eq!(parsed.0, "/usr/bin/code");
+        assert_eq!(parsed.1, vec!["--title", "Source Editor", "--new-window"]);
+    }
+
+    #[test]
+    fn rejects_unbalanced_exec_quotes_and_empty_programs() {
+        assert!(parse_exec_tokens("/usr/bin/code \"unfinished").is_none());
+        assert!(parse_exec_tokens("''").is_none());
+    }
+
+    #[test]
+    fn application_commands_keep_arguments_separate_and_force_wayland() {
+        let app = AppItem {
+            id: "test".into(),
+            name: "Test App".into(),
+            category: "Tools".into(),
+            description: String::new(),
+            program: "/usr/bin/test-app".into(),
+            args: vec!["argument with spaces".into(), "; touch /tmp/nope".into()],
+            is_internal_file_browser: false,
+        };
+        let command = application_command(&app, None, None);
+        let args = command.get_args().collect::<Vec<_>>();
+        let envs = command.get_envs().collect::<Vec<_>>();
+
+        assert_eq!(
+            command.get_program(),
+            std::ffi::OsStr::new("/usr/bin/test-app")
+        );
+        assert_eq!(
+            args,
+            vec![
+                std::ffi::OsStr::new("argument with spaces"),
+                std::ffi::OsStr::new("; touch /tmp/nope")
+            ]
+        );
+        assert!(envs.iter().any(|(key, value)| {
+            *key == "GDK_BACKEND" && *value == Some(std::ffi::OsStr::new("wayland"))
+        }));
+        assert!(envs
+            .iter()
+            .any(|(key, value)| *key == "DISPLAY" && value.is_none()));
     }
 
     #[test]
@@ -717,7 +922,7 @@ mod tests {
     }
 
     #[test]
-    fn normal_app_launch_does_not_wrap_or_override_environment() {
+    fn normal_app_launch_keeps_direct_command_and_forces_wayland_environment() {
         let app = AppItem {
             id: "test".into(),
             name: "Test App".into(),
@@ -732,6 +937,35 @@ mod tests {
 
         assert_eq!(command.get_program(), "test-app");
         assert_eq!(command.get_args().collect::<Vec<_>>(), vec!["--new-window"]);
-        assert!(command.get_envs().next().is_none());
+        let envs = command.get_envs().collect::<Vec<_>>();
+        assert!(envs.iter().any(|(key, value)| {
+            *key == "GDK_BACKEND" && *value == Some(std::ffi::OsStr::new("wayland"))
+        }));
+        assert!(envs
+            .iter()
+            .any(|(key, value)| *key == "DISPLAY" && value.is_none()));
+    }
+
+    #[test]
+    fn non_nested_chrome_launch_replaces_x11_ozone_flag() {
+        let app = AppItem {
+            id: "google-chrome".into(),
+            name: "Google Chrome".into(),
+            category: "Tools".into(),
+            description: String::new(),
+            program: "/usr/bin/google-chrome".into(),
+            args: vec![
+                "--ozone-platform".into(),
+                "x11".into(),
+                "--new-window".into(),
+            ],
+            is_internal_file_browser: false,
+        };
+
+        let command = application_command(&app, None, None);
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            vec!["--new-window", "--ozone-platform=wayland"]
+        );
     }
 }
