@@ -456,9 +456,10 @@ fn parse_desktop_file_with(
         Some(comment) => Some(unescape_desktop_string(comment)?),
         None => None,
     };
+    let icon = values.get("Icon").map(String::as_str);
     let categories_raw = values.get("Categories").map(String::as_str);
     let exec_raw = values.get("Exec")?;
-    let (program, args) = parse_exec_tokens(exec_raw)?;
+    let (program, args) = parse_exec_tokens_with_context(exec_raw, Some(&name), icon, Some(path))?;
     let category = map_desktop_category(categories_raw.unwrap_or_default());
     let id = path
         .file_stem()
@@ -564,49 +565,108 @@ fn unescape_desktop_string(value: &str) -> Option<String> {
     Some(result)
 }
 
+#[cfg(test)]
 pub fn parse_exec_tokens(exec: &str) -> Option<(String, Vec<String>)> {
+    parse_exec_tokens_with_context(exec, None, None, None)
+}
+
+fn parse_exec_tokens_with_context(
+    exec: &str,
+    application_name: Option<&str>,
+    icon: Option<&str>,
+    desktop_file: Option<&Path>,
+) -> Option<(String, Vec<String>)> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut in_double = false;
     let mut escaped = false;
+    let mut token_started = false;
 
     for ch in exec.chars() {
         if escaped {
             current.push(ch);
             escaped = false;
+            token_started = true;
             continue;
         }
         match ch {
             '\\' => escaped = true,
-            '"' => in_double = !in_double,
+            '"' => {
+                in_double = !in_double;
+                token_started = true;
+            }
             c if c.is_whitespace() && !in_double => {
-                if !current.is_empty() {
+                if token_started {
                     tokens.push(std::mem::take(&mut current));
+                    token_started = false;
                 }
             }
-            c => current.push(c),
+            c => {
+                current.push(c);
+                token_started = true;
+            }
         }
     }
     if in_double || escaped {
         return None;
     }
-    if !current.is_empty() {
+    if token_started {
         tokens.push(current);
     }
+    if tokens.first()?.contains('%') {
+        return None;
+    }
 
-    // Strip freedesktop field codes (%u, %U, %f, %F, %i, %c, %k, etc.)
-    let cleaned: Vec<String> = tokens
-        .into_iter()
-        .filter(|tok| !(tok.starts_with('%') && tok.len() == 2))
-        .collect();
-
-    let mut iter = cleaned.into_iter();
+    let expanded = expand_exec_field_codes(tokens, application_name, icon, desktop_file)?;
+    let mut iter = expanded.into_iter();
     let program = iter.next()?;
     if program.trim().is_empty() {
         return None;
     }
     let args: Vec<String> = iter.collect();
     Some((program, args))
+}
+
+fn expand_exec_field_codes(
+    tokens: Vec<String>,
+    application_name: Option<&str>,
+    icon: Option<&str>,
+    desktop_file: Option<&Path>,
+) -> Option<Vec<String>> {
+    let mut expanded = Vec::new();
+    for token in tokens {
+        if matches!(token.as_str(), "%f" | "%F" | "%u" | "%U") {
+            continue;
+        }
+        if token == "%i" {
+            if let Some(icon) = icon.filter(|icon| !icon.is_empty()) {
+                expanded.push("--icon".to_string());
+                expanded.push(icon.to_string());
+            }
+            continue;
+        }
+
+        let mut output = String::with_capacity(token.len());
+        let mut characters = token.chars();
+        while let Some(character) = characters.next() {
+            if character != '%' {
+                output.push(character);
+                continue;
+            }
+            match characters.next()? {
+                '%' => output.push('%'),
+                'c' => output.push_str(application_name?),
+                'k' => output.push_str(desktop_file?.to_str()?),
+                'f' | 'F' | 'u' | 'U' => return None,
+                'd' | 'D' | 'n' | 'N' | 'v' | 'm' => {}
+                _ => return None,
+            }
+        }
+        if token.is_empty() || !output.is_empty() {
+            expanded.push(output);
+        }
+    }
+    Some(expanded)
 }
 
 fn map_desktop_category(raw: &str) -> &'static str {
@@ -1002,6 +1062,101 @@ mod tests {
             Some(("/usr/bin/code".into(), vec!["Source File".to_string()]))
         );
         assert_eq!(parse_exec_tokens("/usr/bin/code trailing\\"), None);
+    }
+
+    #[test]
+    fn exec_file_and_url_field_codes_are_removed_without_inventing_arguments() {
+        for field in ["%f", "%F", "%u", "%U"] {
+            assert_eq!(
+                parse_exec_tokens(&format!("/usr/bin/code --new-window {field}")),
+                Some(("/usr/bin/code".into(), vec!["--new-window".into()])),
+                "field code {field} must be omitted when no file or URL was requested"
+            );
+        }
+    }
+
+    #[test]
+    fn exec_icon_field_code_expands_to_icon_option_and_name() {
+        assert_eq!(
+            parse_exec_tokens_with_context(
+                "/usr/bin/code %i",
+                Some("Code"),
+                Some("flowork-code"),
+                None
+            ),
+            Some((
+                "/usr/bin/code".into(),
+                vec!["--icon".into(), "flowork-code".into()]
+            ))
+        );
+    }
+
+    #[test]
+    fn exec_icon_field_code_is_omitted_when_desktop_entry_has_no_icon() {
+        assert_eq!(
+            parse_exec_tokens_with_context("/usr/bin/code %i", Some("Code"), None, None),
+            Some(("/usr/bin/code".into(), vec![]))
+        );
+    }
+
+    #[test]
+    fn exec_application_name_field_code_uses_localized_display_name() {
+        assert_eq!(
+            parse_exec_tokens_with_context("/usr/bin/code --class=%c", Some("Éditeur"), None, None),
+            Some(("/usr/bin/code".into(), vec!["--class=Éditeur".into()]))
+        );
+    }
+
+    #[test]
+    fn exec_desktop_file_field_code_expands_to_absolute_source_path() {
+        let desktop_file = Path::new("/usr/share/applications/code.desktop");
+        assert_eq!(
+            parse_exec_tokens_with_context(
+                "/usr/bin/code --desktop-file=%k",
+                Some("Code"),
+                None,
+                Some(desktop_file)
+            ),
+            Some((
+                "/usr/bin/code".into(),
+                vec!["--desktop-file=/usr/share/applications/code.desktop".into()]
+            ))
+        );
+    }
+
+    #[test]
+    fn exec_double_percent_field_code_becomes_one_literal_percent() {
+        assert_eq!(
+            parse_exec_tokens("/usr/bin/code --rate=50%%"),
+            Some(("/usr/bin/code".into(), vec!["--rate=50%".into()]))
+        );
+    }
+
+    #[test]
+    fn deprecated_exec_field_codes_do_not_leak_into_argv() {
+        assert_eq!(
+            parse_exec_tokens("/usr/bin/code %d %D %n %N %v %m"),
+            Some(("/usr/bin/code".into(), vec![]))
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_exec_field_codes() {
+        assert!(parse_exec_tokens("/usr/bin/code %q").is_none());
+    }
+
+    #[test]
+    fn rejects_field_codes_in_executable_and_embedded_file_codes() {
+        assert!(parse_exec_tokens("/usr/bin/%c %F").is_none());
+        assert!(parse_exec_tokens("/usr/bin/code --input=%f").is_none());
+    }
+
+    #[test]
+    fn preserves_quoted_empty_exec_arguments() {
+        assert_eq!(
+            parse_exec_tokens("/usr/bin/code \"\""),
+            Some(("/usr/bin/code".into(), vec!["".into()]))
+        );
     }
 
     #[test]

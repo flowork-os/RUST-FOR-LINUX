@@ -105,9 +105,20 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`; overlay Slint menampilkan jendela yang dipilih. `cargo check --locked --features drm` lulus dan tes DRM lulus 25/25, termasuk uji unit siklus indeks maju/mundur dan encoding state foreign-toplevel. Uji input keyboard serta sesi Wayland/DRM live masih tertunda.
 - [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.
 
-### Launcher — 20 verifikasi
+### Launcher — 30 verifikasi
 
-#### Parser dan aturan `.desktop` — 10 verifikasi tambahan
+#### Parser dan aturan `.desktop` — 20 verifikasi tambahan
+
+- [x] Exec mengabaikan `%f`, `%F`, `%u`, dan `%U` saat launcher tidak menerima target; tes memeriksa tidak ada argumen palsu.
+- [x] Field code `%i` menjadi pasangan argv `--icon` dan nama ikon; tes memeriksa ekspansi.
+- [x] `%i` dihilangkan jika entri tidak memiliki ikon; tes memeriksa perilaku tanpa nilai.
+- [x] `%c` memakai nama aplikasi hasil resolusi locale; tes memeriksa substitusi di argumen.
+- [x] `%k` memakai path file `.desktop` sumber; tes memeriksa path absolut pada argv.
+- [x] `%%` menghasilkan satu tanda persen literal; tes parser.
+- [x] Field code Exec deprecated diabaikan; tes memastikan tidak bocor ke argv.
+- [x] Field code yang tidak dikenal ditolak; tes parser.
+- [x] Field code pada executable dan file/URL code yang tertanam di argumen ditolak; tes parser.
+- [x] Argumen kosong yang di-quote tetap menjadi argumen kosong, sementara executable kosong ditolak; tes parser.
 
 - [x] Nama dan deskripsi `.desktop` memilih terjemahan yang cocok dengan locale aktif; tes menguji Name dan Comment.
 - [x] Locale fallback mencoba modifier/region sebelum bahasa dasar; tes menguji fallback region dan modifier.
