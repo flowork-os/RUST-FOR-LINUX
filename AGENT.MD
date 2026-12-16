@@ -14,8 +14,10 @@ STRICT CONSTRAINT — ZERO X11 & ZERO GTK:
 - Upload workspace changes only with `/home/mrflow/flowork-rust-workspace/upload-workspace.sh`. Do not use a separate `git push` workflow.
 - Before starting implementation, run the uploader to sync any pending workspace changes. After implementation and verification, run it again to publish the completed changes.
 - The uploader stages additions, modifications, and deletions (`git add --all`), then commits and pushes the current branch without force. A locally deleted tracked file is therefore deleted from the remote on successful push.
+- Keep the prebuilt `sources/flowork-runtime/` payload out of Git history. The uploader packages it as a deterministic `.tar.zst`, creates a content-addressed `runtime-assets-<hash>` GitHub Release tag, and uploads the bundle plus SHA-256 checksum as release assets.
+- After cloning, run `./restore-runtime-assets.sh` before using runtime or ISO build commands. The restore script checks the bundle checksum before extracting it.
 - Keep `upload-workspace.sh` and `REPO` ignored and untracked. `REPO` contains the GitHub URL and PAT; never print, copy into logs, stage, commit, or upload its contents. The uploader reads the PAT without displaying it.
-- Install Git LFS before uploading if the repository uses LFS-tracked files. Resolve authentication, LFS, or push errors before claiming the workspace is synced.
+- Resolve authentication, release upload, or push errors before claiming the workspace is synced.
 
 
 CARA KERJA SEBELUM MULAI KERJA PASTIKAN DULU DI PUSH KE  https://github.com/flowork-os/RUST-FOR-LINUX AGAR JIKA ADA KESALAHAN BISA MABIL DARI SITU, DAN SETELEH KERJA JUGA WAJIB PUSH , UNTUK API GUNAKAN /home/mrflow/flowork-rust-workspace/REPO TANPA MEMBACA UTUH DEMI KEAMANAN,  SETIAP PERUBAHAN WAJIB UPDATE /home/mrflow/flowork-rust-workspace/ARCHITECT.md ATAU /home/mrflow/flowork-rust-workspace/README.md JIKA DI ERLUKAN 
