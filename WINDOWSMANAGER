@@ -105,7 +105,20 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`; overlay Slint menampilkan jendela yang dipilih. `cargo check --locked --features drm` lulus dan tes DRM lulus 25/25, termasuk uji unit siklus indeks maju/mundur dan encoding state foreign-toplevel. Uji input keyboard serta sesi Wayland/DRM live masih tertunda.
 - [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.
 
-### Launcher — 10 verifikasi
+### Launcher — 20 verifikasi
+
+#### Parser dan aturan `.desktop` — 10 verifikasi tambahan
+
+- [x] Nama dan deskripsi `.desktop` memilih terjemahan yang cocok dengan locale aktif; tes menguji Name dan Comment.
+- [x] Locale fallback mencoba modifier/region sebelum bahasa dasar; tes menguji fallback region dan modifier.
+- [x] Locale `C` memakai nilai default yang tidak diterjemahkan; tes fixture.
+- [x] String desktop mendekode escape FreeDesktop `\s`, `\\`, `\n`, dan `\t`; tes memastikan hasil nilai.
+- [x] Escape string desktop yang tidak didukung ditolak alih-alih ditampilkan keliru; tes fixture.
+- [x] `OnlyShowIn` menampilkan aplikasi hanya jika cocok dengan `XDG_CURRENT_DESKTOP`; tes mencakup cocok dan tidak cocok.
+- [x] `NotShowIn` menyaring aplikasi saat desktop aktif cocok; tes fixture.
+- [x] `TryExec` menyaring aplikasi jika executable prasyarat tidak tersedia; tes menguji ada dan tidak ada.
+- [x] Parser Exec mendukung backslash-escaped whitespace sebagai satu argv; tes memastikan tidak memakai shell.
+- [x] Exec menolak double quote yang tidak berpasangan, program kosong, dan backslash akhir; tes parser.
 
 - [x] Allowlist launcher hanya menampilkan aplikasi yang dipilih; tes mencakup daftar allow dan deny.
 - [x] Parser launcher membaca desktop entry dari lokasi user dan system; tes fixture menggunakan kedua direktori.

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -367,16 +367,58 @@ fn desktop_entry_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+fn executable_exists(program: &str) -> bool {
+    let is_executable_file = |path: &Path| {
+        let Ok(metadata) = fs::metadata(path) else {
+            return false;
+        };
+        if !metadata.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    };
+
+    let path = Path::new(program);
+    if path.components().count() > 1 {
+        return is_executable_file(path);
+    }
+
+    std::env::var_os("PATH").is_some_and(|path_var| {
+        std::env::split_paths(&path_var).any(|directory| is_executable_file(&directory.join(path)))
+    })
+}
+
 fn parse_desktop_file(path: &Path) -> Option<AppItem> {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
+        .filter(|value| value != "C" && value != "POSIX");
+    let desktops = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    parse_desktop_file_with(path, locale.as_deref(), &desktops, executable_exists)
+}
+
+fn parse_desktop_file_with(
+    path: &Path,
+    locale: Option<&str>,
+    desktops: &[String],
+    try_exec_available: impl Fn(&str) -> bool,
+) -> Option<AppItem> {
     let content = fs::read_to_string(path).ok()?;
     let mut in_desktop_entry = false;
-    let mut name: Option<String> = None;
-    let mut comment: Option<String> = None;
-    let mut exec_raw: Option<String> = None;
-    let mut categories_raw: Option<String> = None;
-    let mut no_display = false;
-    let mut entry_type: Option<String> = None;
-
+    let mut values = HashMap::new();
     for raw_line in content.lines() {
         let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -390,31 +432,34 @@ fn parse_desktop_file(path: &Path) -> Option<AppItem> {
             continue;
         }
         if let Some((key, value)) = line.split_once('=') {
-            match key.trim() {
-                "Type" => entry_type = Some(value.trim().to_string()),
-                "Name" if name.is_none() => name = Some(value.trim().to_string()),
-                "Comment" if comment.is_none() => comment = Some(value.trim().to_string()),
-                "Exec" if exec_raw.is_none() => exec_raw = Some(value.trim().to_string()),
-                "Categories" if categories_raw.is_none() => {
-                    categories_raw = Some(value.trim().to_string());
-                }
-                "NoDisplay" | "Hidden" => {
-                    if value.trim().eq_ignore_ascii_case("true") {
-                        no_display = true;
-                    }
-                }
-                _ => {}
-            }
+            values.insert(key.trim().to_string(), value.trim().to_string());
         }
     }
 
-    if no_display || entry_type.as_deref() != Some("Application") {
+    if desktop_boolean(&values, "NoDisplay") == Some(true)
+        || desktop_boolean(&values, "Hidden") == Some(true)
+        || values.get("Type").map(String::as_str) != Some("Application")
+        || !desktop_environment_matches(&values, desktops)
+    {
         return None;
     }
 
-    let name = name?;
-    let (program, args) = parse_exec_tokens(exec_raw.as_deref()?)?;
-    let category = map_desktop_category(categories_raw.as_deref().unwrap_or_default());
+    if let Some(try_exec) = values.get("TryExec") {
+        if try_exec.is_empty() || !try_exec_available(try_exec) {
+            return None;
+        }
+    }
+
+    let name = localized_desktop_value(&values, "Name", locale)?;
+    let name = unescape_desktop_string(name)?;
+    let comment = match localized_desktop_value(&values, "Comment", locale) {
+        Some(comment) => Some(unescape_desktop_string(comment)?),
+        None => None,
+    };
+    let categories_raw = values.get("Categories").map(String::as_str);
+    let exec_raw = values.get("Exec")?;
+    let (program, args) = parse_exec_tokens(exec_raw)?;
+    let category = map_desktop_category(categories_raw.unwrap_or_default());
     let id = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -432,17 +477,109 @@ fn parse_desktop_file(path: &Path) -> Option<AppItem> {
     })
 }
 
+fn desktop_boolean(values: &HashMap<String, String>, key: &str) -> Option<bool> {
+    values
+        .get(key)
+        .map(|value| value.eq_ignore_ascii_case("true"))
+}
+
+fn desktop_environment_matches(values: &HashMap<String, String>, desktops: &[String]) -> bool {
+    let only_show_in = values.get("OnlyShowIn");
+    if let Some(only_show_in) = only_show_in {
+        if !only_show_in
+            .split(';')
+            .any(|listed| desktops.iter().any(|current| current == listed))
+        {
+            return false;
+        }
+    }
+
+    if let Some(not_show_in) = values.get("NotShowIn") {
+        if not_show_in
+            .split(';')
+            .any(|listed| desktops.iter().any(|current| current == listed))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn localized_desktop_value<'a>(
+    values: &'a HashMap<String, String>,
+    key: &str,
+    locale: Option<&str>,
+) -> Option<&'a str> {
+    if let Some(locale) = locale {
+        for candidate in locale_fallbacks(locale) {
+            let localized_key = format!("{key}[{candidate}]");
+            if let Some(value) = values.get(&localized_key) {
+                return Some(value);
+            }
+        }
+    }
+    values.get(key).map(String::as_str)
+}
+
+fn locale_fallbacks(locale: &str) -> Vec<String> {
+    let locale = locale.split('.').next().unwrap_or_default();
+    let (base, modifier) = locale
+        .split_once('@')
+        .map(|(base, modifier)| (base, Some(modifier)))
+        .unwrap_or((locale, None));
+    let mut candidates = Vec::new();
+    if let Some(modifier) = modifier {
+        candidates.push(format!("{base}@{modifier}"));
+    }
+    let mut current = base.to_string();
+    while !current.is_empty() {
+        if !candidates.iter().any(|candidate| candidate == &current) {
+            candidates.push(current.clone());
+        }
+        let Some(separator) = current.rfind('_') else {
+            break;
+        };
+        current.truncate(separator);
+    }
+    candidates
+}
+
+fn unescape_desktop_string(value: &str) -> Option<String> {
+    let mut result = String::with_capacity(value.len());
+    let mut characters = value.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            result.push(character);
+            continue;
+        }
+        result.push(match characters.next()? {
+            's' => ' ',
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            '\\' => '\\',
+            _ => return None,
+        });
+    }
+    Some(result)
+}
+
 pub fn parse_exec_tokens(exec: &str) -> Option<(String, Vec<String>)> {
     let mut tokens = Vec::new();
     let mut current = String::new();
-    let mut in_single = false;
     let mut in_double = false;
+    let mut escaped = false;
 
     for ch in exec.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+            continue;
+        }
         match ch {
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            c if c.is_whitespace() && !in_single && !in_double => {
+            '\\' => escaped = true,
+            '"' => in_double = !in_double,
+            c if c.is_whitespace() && !in_double => {
                 if !current.is_empty() {
                     tokens.push(std::mem::take(&mut current));
                 }
@@ -450,7 +587,7 @@ pub fn parse_exec_tokens(exec: &str) -> Option<(String, Vec<String>)> {
             c => current.push(c),
         }
     }
-    if in_single || in_double {
+    if in_double || escaped {
         return None;
     }
     if !current.is_empty() {
@@ -518,6 +655,20 @@ mod tests {
         format!(
             "[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\nCategories=Development;IDE;\n"
         )
+    }
+
+    fn parse_entry_with(
+        root: &Path,
+        id: &str,
+        content: &str,
+        locale: Option<&str>,
+        desktops: &[String],
+        available: &[&str],
+    ) -> Option<AppItem> {
+        let path = write_desktop_entry(root, id, content);
+        parse_desktop_file_with(&path, locale, desktops, |program| {
+            available.contains(&program)
+        })
     }
 
     #[test]
@@ -703,9 +854,154 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unbalanced_exec_quotes_and_empty_programs() {
+    fn rejects_unbalanced_exec_quotes_and_empty_double_quoted_programs() {
         assert!(parse_exec_tokens("/usr/bin/code \"unfinished").is_none());
-        assert!(parse_exec_tokens("''").is_none());
+        assert!(parse_exec_tokens("\"\"").is_none());
+    }
+
+    #[test]
+    fn localized_name_and_comment_prefer_exact_locale() {
+        let root = temp_dir("locale-exact");
+        let content = format!(
+            "{}Name[fr_CA]=Éditeur canadien\nComment[fr_CA]=Édition locale\n",
+            desktop_entry("Default Editor", "/usr/bin/code")
+        );
+        let app = parse_entry_with(&root, "code", &content, Some("fr_CA.UTF-8"), &[], &[])
+            .expect("localized entry should load");
+        assert_eq!(app.name, "Éditeur canadien");
+        assert_eq!(app.description, "Édition locale");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn localized_values_fall_back_from_region_to_language() {
+        let root = temp_dir("locale-language");
+        let content = format!(
+            "{}Name[fr]=Éditeur français\n",
+            desktop_entry("Default Editor", "/usr/bin/code")
+        );
+        let app = parse_entry_with(&root, "code", &content, Some("fr_CA.UTF-8"), &[], &[])
+            .expect("language fallback should load");
+        assert_eq!(app.name, "Éditeur français");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn localized_values_try_modifier_before_unmodified_locale() {
+        let root = temp_dir("locale-modifier");
+        let content = format!(
+            "{}Name[fr_CA@euro]=Éditeur euro\nName[fr_CA]=Éditeur canadien\n",
+            desktop_entry("Default Editor", "/usr/bin/code")
+        );
+        let app = parse_entry_with(&root, "code", &content, Some("fr_CA@euro.UTF-8"), &[], &[])
+            .expect("modifier locale should load");
+        assert_eq!(app.name, "Éditeur euro");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn c_locale_uses_untranslated_desktop_values() {
+        let root = temp_dir("locale-c");
+        let content = format!(
+            "{}Name[fr]=Éditeur français\n",
+            desktop_entry("Default Editor", "/usr/bin/code")
+        );
+        let app = parse_entry_with(&root, "code", &content, Some("C"), &[], &[])
+            .expect("default locale should load");
+        assert_eq!(app.name, "Default Editor");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn desktop_string_values_unescape_freedesktop_sequences() {
+        let root = temp_dir("desktop-unescape");
+        let content = format!(
+            "{}Name=Flowork\\sEditor\\\\Tools\nComment=Line\\nTwo\\tTabbed\n",
+            desktop_entry("Fallback", "/usr/bin/code")
+        );
+        let app = parse_entry_with(&root, "code", &content, None, &[], &[])
+            .expect("escaped desktop string should load");
+        assert_eq!(app.name, "Flowork Editor\\Tools");
+        assert_eq!(app.description, "Line\nTwo\tTabbed");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn invalid_desktop_string_escape_is_rejected() {
+        let root = temp_dir("desktop-bad-escape");
+        let content = format!(
+            "{}Name=Invalid\\qName\n",
+            desktop_entry("Fallback", "/usr/bin/code")
+        );
+        assert!(parse_entry_with(&root, "code", &content, None, &[], &[]).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_show_in_accepts_a_current_desktop_match() {
+        let root = temp_dir("only-show-in-match");
+        let content = format!(
+            "{}OnlyShowIn=Flowork;GNOME;\n",
+            desktop_entry("Code", "/usr/bin/code")
+        );
+        let app = parse_entry_with(&root, "code", &content, None, &["Flowork".to_string()], &[]);
+        assert!(app.is_some());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_show_in_hides_apps_when_desktop_does_not_match() {
+        let root = temp_dir("only-show-in-mismatch");
+        let content = format!(
+            "{}OnlyShowIn=GNOME;KDE;\n",
+            desktop_entry("Code", "/usr/bin/code")
+        );
+        assert!(
+            parse_entry_with(&root, "code", &content, None, &["Flowork".to_string()], &[])
+                .is_none()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn not_show_in_hides_apps_for_matching_desktop() {
+        let root = temp_dir("not-show-in");
+        let content = format!(
+            "{}NotShowIn=Flowork;\n",
+            desktop_entry("Code", "/usr/bin/code")
+        );
+        assert!(
+            parse_entry_with(&root, "code", &content, None, &["Flowork".to_string()], &[])
+                .is_none()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn try_exec_hides_entries_when_the_required_program_is_missing() {
+        let root = temp_dir("try-exec");
+        let content = format!(
+            "{}TryExec=required-code\n",
+            desktop_entry("Code", "/usr/bin/code")
+        );
+        assert!(
+            parse_entry_with(&root, "code", &content, None, &[], &[]).is_none(),
+            "missing TryExec must hide the application"
+        );
+        assert!(
+            parse_entry_with(&root, "code", &content, None, &[], &["required-code"]).is_some(),
+            "available TryExec must keep the application"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exec_backslash_escapes_spaces_without_using_a_shell() {
+        assert_eq!(
+            parse_exec_tokens("/usr/bin/code Source\\ File"),
+            Some(("/usr/bin/code".into(), vec!["Source File".to_string()]))
+        );
+        assert_eq!(parse_exec_tokens("/usr/bin/code trailing\\"), None);
     }
 
     #[test]
