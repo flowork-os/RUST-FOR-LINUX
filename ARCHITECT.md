@@ -263,7 +263,8 @@ Payload prebuilt `sources/flowork-runtime/` tidak disimpan dalam riwayat Git
 karena ukuran dan jumlah file-nya. `upload-workspace.sh` mengemas direktori
 tersebut sebagai `flowork-runtime.tar.zst`, membuat tag
 `runtime-assets-<sha256-prefix>`, lalu mengunggah arsip dan checksum sebagai
-GitHub Release assets. Bundle baru memakai tag baru; penghapusan file lokal
+GitHub Release assets. File `runtime-assets.json` menunjuk tag dan SHA-256
+bundle yang aktif. Bundle baru memakai tag baru; penghapusan file lokal
 tercermin pada bundle rilis berikutnya.
 
 Setelah clone source repository, pulihkan payload publik sebelum menjalankan

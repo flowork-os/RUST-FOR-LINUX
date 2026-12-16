@@ -16,11 +16,16 @@ if [[ ! "$repo_url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(
     printf 'Error: origin must be a GitHub HTTPS URL.\n' >&2
     exit 1
 fi
-api_url="https://api.github.com/repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+repo_slug="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 runtime_dir="$workspace_root/sources/flowork-runtime"
+manifest="$workspace_root/runtime-assets.json"
 
 if [[ -e "$runtime_dir" || -L "$runtime_dir" ]]; then
     printf 'Error: runtime path already exists; refusing to overwrite: %s\n' "$runtime_dir" >&2
+    exit 1
+fi
+if [[ ! -r "$manifest" ]]; then
+    printf 'Error: runtime asset manifest is missing: %s\n' "$manifest" >&2
     exit 1
 fi
 
@@ -31,18 +36,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-release_json="$work_dir/releases.json"
-curl --fail --silent --show-error \
-    -H 'Accept: application/vnd.github+json' \
-    -H 'X-GitHub-Api-Version: 2022-11-28' \
-    "$api_url/releases?per_page=100" -o "$release_json"
-
-release="$(jq -cer \
-    '[.[] | select(.tag_name | startswith("runtime-assets-"))] | sort_by(.published_at) | last' \
-    "$release_json")"
-release_tag="$(jq -er '.tag_name' <<<"$release")"
-asset_url="$(jq -er '.assets[] | select(.name == "flowork-runtime.tar.zst" and .state == "uploaded") | .browser_download_url' <<<"$release")"
-checksum_url="$(jq -er '.assets[] | select(.name == "flowork-runtime.tar.zst.sha256" and .state == "uploaded") | .browser_download_url' <<<"$release")"
+release_tag="$(jq -er '.tag | select(test("^runtime-assets-[a-f0-9]{16}$"))' "$manifest")"
+expected_sha="$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' "$manifest")"
+asset_name="$(jq -er '.asset | select(. == "flowork-runtime.tar.zst")' "$manifest")"
+checksum_name="$(jq -er '.checksum | select(. == "flowork-runtime.tar.zst.sha256")' "$manifest")"
+asset_base="https://github.com/$repo_slug/releases/download/$release_tag"
+asset_url="$asset_base/$asset_name"
+checksum_url="$asset_base/$checksum_name"
 archive="$work_dir/flowork-runtime.tar.zst"
 checksum_file="$work_dir/flowork-runtime.tar.zst.sha256"
 
@@ -51,6 +51,11 @@ curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
     "$asset_url" -o "$archive"
 curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
     "$checksum_url" -o "$checksum_file"
+checksum_sha="$(awk 'NR == 1 {print $1}' "$checksum_file")"
+if [[ "$checksum_sha" != "$expected_sha" ]]; then
+    printf 'Error: release checksum does not match runtime-assets.json.\n' >&2
+    exit 1
+fi
 (cd "$work_dir" && sha256sum --check --status "$(basename "$checksum_file")") || {
     printf 'Error: runtime asset SHA-256 verification failed.\n' >&2
     exit 1

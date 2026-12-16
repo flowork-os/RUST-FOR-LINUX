@@ -38,9 +38,10 @@ restore the bundle before running runtime or ISO build commands:
 
 Upload workspace changes with the local, ignored `./upload-workspace.sh`
 script. It commits and pushes source changes, then publishes the current runtime
-bundle as a tagged release asset. Files removed from the local runtime are
-absent from the next bundle. Keep `REPO` and the uploader script untracked; the
-PAT in `REPO` is used only for GitHub authentication.
+bundle as a tagged release asset and updates `runtime-assets.json` with the
+release tag and checksum. Files removed from the local runtime are absent from
+the next bundle. Keep `REPO` and the uploader script untracked; the PAT in
+`REPO` is used only for GitHub authentication.
 
 ## TTY1 live desktop test
 

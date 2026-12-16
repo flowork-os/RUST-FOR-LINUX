@@ -15,7 +15,7 @@ STRICT CONSTRAINT — ZERO X11 & ZERO GTK:
 - Before starting implementation, run the uploader to sync any pending workspace changes. After implementation and verification, run it again to publish the completed changes.
 - The uploader stages additions, modifications, and deletions (`git add --all`), then commits and pushes the current branch without force. A locally deleted tracked file is therefore deleted from the remote on successful push.
 - Keep the prebuilt `sources/flowork-runtime/` payload out of Git history. The uploader packages it as a deterministic `.tar.zst`, creates a content-addressed `runtime-assets-<hash>` GitHub Release tag, and uploads the bundle plus SHA-256 checksum as release assets.
-- After cloning, run `./restore-runtime-assets.sh` before using runtime or ISO build commands. The restore script checks the bundle checksum before extracting it.
+- The uploader writes `runtime-assets.json` with the active release tag and SHA-256. After cloning, run `./restore-runtime-assets.sh` before using runtime or ISO build commands; it downloads the pinned public release asset and checks its checksum before extraction.
 - Keep `upload-workspace.sh` and `REPO` ignored and untracked. `REPO` contains the GitHub URL and PAT; never print, copy into logs, stage, commit, or upload its contents. The uploader reads the PAT without displaying it.
 - Resolve authentication, release upload, or push errors before claiming the workspace is synced.
 
