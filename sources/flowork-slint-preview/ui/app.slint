@@ -61,6 +61,7 @@ export component HeaderWindow inherits Window {
     callback focus-app(string);
     callback minimize-app(string);
     callback toggle-maximize-app(string);
+    callback toggle-fullscreen-app(string);
     callback close-app(string);
     callback overlay-state-changed();
 
@@ -101,6 +102,7 @@ export component HeaderWindow inherits Window {
         focus-app(window-id) => { root.focus-app(window-id); }
         minimize-app(window-id) => { root.minimize-app(window-id); }
         toggle-maximize-app(window-id) => { root.toggle-maximize-app(window-id); }
+        toggle-fullscreen-app(window-id) => { root.toggle-fullscreen-app(window-id); }
         close-app(window-id) => { root.close-app(window-id); }
     }
 }
@@ -244,6 +246,7 @@ export component MainWindow inherits Window {
     callback focus-running-app(string);
     callback minimize-running-app(string);
     callback toggle-maximize-running-app(string);
+    callback toggle-fullscreen-running-app(string);
     callback close-running-app(string);
     callback set-system-volume(float);
     callback toggle-system-mute();
@@ -562,6 +565,7 @@ export component MainWindow inherits Window {
             focus-app(window-id) => { root.focus-running-app(window-id); }
             minimize-app(window-id) => { root.minimize-running-app(window-id); }
             toggle-maximize-app(window-id) => { root.toggle-maximize-running-app(window-id); }
+            toggle-fullscreen-app(window-id) => { root.toggle-fullscreen-running-app(window-id); }
             close-app(window-id) => { root.close-running-app(window-id); }
         }
 
@@ -580,6 +584,7 @@ export component MainWindow inherits Window {
             focus-app(window-id) => { root.focus-running-app(window-id); }
             minimize-app(window-id) => { root.minimize-running-app(window-id); }
             toggle-maximize-app(window-id) => { root.toggle-maximize-running-app(window-id); }
+            toggle-fullscreen-app(window-id) => { root.toggle-fullscreen-running-app(window-id); }
             close-app(window-id) => { root.close-running-app(window-id); }
             set-volume(percent) => { root.set-system-volume(percent); }
             toggle-mute => { root.toggle-system-mute(); }

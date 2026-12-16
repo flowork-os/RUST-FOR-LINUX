@@ -90,6 +90,7 @@ export component TopBar inherits Rectangle {
     callback focus-app(string);
     callback minimize-app(string);
     callback toggle-maximize-app(string);
+    callback toggle-fullscreen-app(string);
     callback close-app(string);
 
     height: root.power-menu-open ? (232px * root.s)
@@ -156,7 +157,7 @@ export component TopBar inherits Rectangle {
                         spacing: 2px * root.s;
 
                         Rectangle {
-                            width: 98px * root.s;
+                            width: 74px * root.s;
                             height: parent.height;
                             background: transparent;
 
@@ -201,6 +202,26 @@ export component TopBar inherits Rectangle {
                                         root.minimize-app(app.window-id);
                                     }
                                 }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 20px * root.s;
+                            height: parent.height;
+                            border-radius: FloworkTheme.radius-xs;
+                            background: fullscreen-ta.has-hover ? FloworkTheme.glass-surface-hover : transparent;
+
+                            Text {
+                                text: app.fullscreen ? "⛶" : "▢";
+                                color: app.fullscreen ? FloworkTheme.accent-primary : FloworkTheme.text-secondary;
+                                font-size: 12px * root.s;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            fullscreen-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-fullscreen-app(app.window-id); }
                             }
                         }
 

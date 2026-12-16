@@ -27,6 +27,7 @@ export struct RunningAppEntry {
     focused: bool,
     minimized: bool,
     maximized: bool,
+    fullscreen: bool,
 }
 
 export component TopPanel inherits Rectangle {
@@ -45,6 +46,7 @@ export component TopPanel inherits Rectangle {
     callback focus-app(string);
     callback minimize-app(string);
     callback toggle-maximize-app(string);
+    callback toggle-fullscreen-app(string);
     callback close-app(string);
 
     height: root.panel-height;
@@ -201,7 +203,7 @@ export component TopPanel inherits Rectangle {
                             spacing: 2px;
 
                             Rectangle {
-                                width: 98px;
+                                width: 74px;
                                 height: parent.height;
                                 background: transparent;
 
@@ -272,6 +274,26 @@ export component TopPanel inherits Rectangle {
                                 maximize-ta := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => { root.toggle-maximize-app(app.window-id); }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 20px;
+                                height: parent.height;
+                                border-radius: FloworkTheme.radius-xs;
+                                background: fullscreen-ta.has-hover ? FloworkTheme.glass-surface-hover : transparent;
+
+                                Text {
+                                    text: app.fullscreen ? "⛶" : "▢";
+                                    color: app.fullscreen ? FloworkTheme.accent-primary : FloworkTheme.text-secondary;
+                                    font-size: 12px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                fullscreen-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-fullscreen-app(app.window-id); }
                                 }
                             }
 

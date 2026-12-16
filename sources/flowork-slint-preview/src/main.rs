@@ -51,7 +51,8 @@ use crate::system_status::{
 };
 use crate::window_tracker::{
     close_running_window, display_title, focus_running_window, list_running_windows,
-    minimize_running_window, set_header_menu_open, toggle_running_window_maximize, RunningWindow,
+    minimize_running_window, set_header_menu_open, toggle_running_window_fullscreen,
+    toggle_running_window_maximize, RunningWindow,
 };
 
 slint::include_modules!();
@@ -1142,6 +1143,7 @@ fn to_slint_running_apps(windows: &[RunningWindow]) -> ModelRc<RunningAppEntry> 
             focused: window.focused,
             minimized: window.minimized,
             maximized: window.maximized,
+            fullscreen: window.fullscreen,
         })
         .collect::<Vec<_>>();
     ModelRc::new(VecModel::from(entries))
@@ -2577,6 +2579,18 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let ui_weak = ui.as_weak();
+        ui.on_toggle_fullscreen_running_app(move |window_id| {
+            if let Err(error) = toggle_running_window_fullscreen(window_id.as_str()) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(true);
+                    ui.set_launcher_status_message(SharedString::from(error));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
         header.on_focus_app(move |window_id| {
             if let Err(error) = focus_running_window(window_id.as_str()) {
                 if let Some(ui) = ui_weak.upgrade() {
@@ -2603,6 +2617,18 @@ fn main() -> Result<(), slint::PlatformError> {
         let ui_weak = ui.as_weak();
         header.on_toggle_maximize_app(move |window_id| {
             if let Err(error) = toggle_running_window_maximize(window_id.as_str()) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_launcher_status_is_error(true);
+                    ui.set_launcher_status_message(SharedString::from(error));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        header.on_toggle_fullscreen_app(move |window_id| {
+            if let Err(error) = toggle_running_window_fullscreen(window_id.as_str()) {
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_launcher_status_is_error(true);
                     ui.set_launcher_status_message(SharedString::from(error));

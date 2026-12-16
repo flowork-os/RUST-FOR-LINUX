@@ -28,9 +28,10 @@
 Status implementasi saat ini (belum memenuhi syarat untuk dicentang): request
 xdg_toplevel maximize/unmaximize, fullscreen/unfullscreen, dan minimize sudah
 ditangani; IPC memuat toggle/status fullscreen; siklus fokus MRU Alt+Tab sudah
-ada. `cargo check --locked --features drm`, `cargo fmt --check`, dan 24 unit
-test lulus. Uji lifecycle dengan klien Wayland/DRM live masih tertunda, begitu
-pula dekorasi server-side, protokol foreign-toplevel, dan overlay Slint.
+ada. Taskbar Slint kini menampilkan status fullscreen dan menyediakan aksi
+toggle fullscreen melalui IPC compositor. `cargo check --locked` dan 64 unit
+test shell lulus. Uji lifecycle dengan klien Wayland/DRM live masih tertunda,
+begitu pula dekorasi server-side, protokol foreign-toplevel, dan overlay Slint.
 
 ## Integrasi visual theme native
 

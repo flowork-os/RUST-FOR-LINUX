@@ -14,6 +14,7 @@ pub struct RunningWindow {
     pub focused: bool,
     pub minimized: bool,
     pub maximized: bool,
+    pub fullscreen: bool,
 }
 
 pub fn list_running_windows() -> Result<Vec<RunningWindow>, String> {
@@ -33,6 +34,11 @@ pub fn minimize_running_window(id: &str) -> Result<(), String> {
 pub fn toggle_running_window_maximize(id: &str) -> Result<(), String> {
     validate_window_id(id)?;
     compositor_ipc_request("toggle-maximize", Some(id)).map(|_| ())
+}
+
+pub fn toggle_running_window_fullscreen(id: &str) -> Result<(), String> {
+    validate_window_id(id)?;
+    compositor_ipc_request("toggle-fullscreen", Some(id)).map(|_| ())
 }
 
 pub fn close_running_window(id: &str) -> Result<(), String> {
@@ -156,6 +162,10 @@ fn parse_running_windows(raw: &str) -> Result<Vec<RunningWindow>, String> {
                     .get("is_maximized")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                fullscreen: window
+                    .get("is_fullscreen")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })
         })
         .collect())
@@ -185,6 +195,7 @@ mod tests {
                     focused: true,
                     minimized: false,
                     maximized: false,
+                    fullscreen: false,
                 },
                 RunningWindow {
                     id: "8".to_string(),
@@ -192,6 +203,7 @@ mod tests {
                     focused: false,
                     minimized: false,
                     maximized: false,
+                    fullscreen: false,
                 },
             ]
         );
@@ -237,7 +249,8 @@ mod tests {
                 "app_id": "code",
                 "is_focused": true,
                 "is_minimized": true,
-                "is_maximized": false
+                "is_maximized": false,
+                "is_fullscreen": true
             }]
         }))
         .unwrap();
@@ -250,6 +263,7 @@ mod tests {
                 focused: true,
                 minimized: true,
                 maximized: false,
+                fullscreen: true,
             }]
         );
     }
@@ -268,6 +282,7 @@ mod tests {
                 focused: true,
                 minimized: false,
                 maximized: false,
+                fullscreen: false,
             }
         );
     }
