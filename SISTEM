@@ -103,6 +103,9 @@
 
 - [ ] Jalankan tes terarah dan `cargo check` untuk setiap tahap setelah perubahan.
 - [ ] Verifikasi dependency tree tetap bebas dari X11/GTK/Qt/libappindicator yang dilarang.
+- [ ] Audit paket ISO hasil akhir, bukan hanya source: inventaris semua paket dan ELF; periksa `DT_NEEDED`/dynamic dependency closure serta tolak Xorg, XWayland, Picom, XFCE/XFWM, GTK portal, dan GTK UI yang tidak disetujui.
+- [ ] Uji sesi ISO langsung: compositor harus memakai Wayland/DRM/KMS, tidak menjalankan X server/XWayland atau desktop X11, dan aplikasi Flowork tidak memakai fallback X11.
+- [ ] Putuskan konflik Chrome sebelum menyatakan zero GTK/X11: Chrome resmi yang sekarang dipakai membutuhkan library GTK/X11/XCB. Untuk kebijakan zero absolut, pilih browser pengganti yang lolos audit atau jangan sertakan Chrome; jangan menyebut image zero GTK/X11 jika dependency itu masih dibawa.
 - [ ] Uji layanan terhadap daemon dan perangkat yang relevan; tes parser/build saja bukan bukti integrasi live.
 - [ ] Jangan build/release ISO sebelum setiap requirement memiliki implementasi, tes otomatis terarah, serta integrasi live yang sesuai.
 - [ ] Tandai `[x]` hanya setelah implementasi stabil dan tes yang relevan telah dieksekusi.

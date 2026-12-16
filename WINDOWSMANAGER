@@ -27,6 +27,13 @@
 - [ ] Jalankan `cargo check` dan tes terarah untuk setiap bagian Phase 1.
 - [ ] Jalankan tes integrasi compositor Wayland/DRM untuk lifecycle, dekorasi, foreign-toplevel, dan `Alt+Tab`.
 
+## Integrasi visual theme native
+
+- [ ] Jadikan palette native Slint satu sumber kebenaran dan selaraskan dengan Flowork-Spatial TTY3: latar `#0d1117`, permukaan `#161b22`/`#1c2128`, teks `#e6edf3`, aksen `#00ff66`/`#00f2fe`, dan font Inter.
+- [ ] Pastikan binary shell yang dipasang di image dibangun dari token theme tersebut dan font Inter tersedia di runtime (dengan fallback yang dapat dibaca).
+- [ ] Validasi tampilan aktual di sesi compositor Wayland/DRM melalui screenshot pada ukuran/scale target; bandingkan panel, launcher, window decoration, dialogs, hover, dan focus dengan referensi TTY3.
+- [ ] Pastikan tampilan native tidak bergantung pada theme GTK/XFWM, XSettings, Picom, atau X11 compositor.
+
 ## Phase 2 — App launcher native Slint
 
 - [ ] Implementasikan `src/apps/launcher.rs`.
