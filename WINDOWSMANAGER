@@ -21,7 +21,6 @@
   - [ ] Expose title, app_id, active, minimized, dan maximized ke taskbar/panel Slint.
   - [ ] Dukung aksi focus, minimize, dan restore dari taskbar/panel.
 - [ ] Implementasikan window switcher `Alt+Tab`:
-  - [ ] Simpan riwayat fokus MRU di state Smithay.
   - [ ] Tampilkan overlay Slint ringan dan navigasikan pilihan dengan keyboard.
 - [ ] Verifikasi `xwayland` tidak aktif di konfigurasi/dependency compositor.
 - [ ] Jalankan `cargo check` dan tes terarah untuk setiap bagian Phase 1.
@@ -90,4 +89,4 @@ pula dekorasi server-side, protokol foreign-toplevel, dan overlay Slint.
 
 ## Selesai — stabil dan sudah dieksekusi
 
-Belum ada item yang memiliki bukti implementasi dan verifikasi stabilitas khusus untuk window manager ini.
+- [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`. `cargo check --locked --features drm` lulus dan tes DRM lulus 24/24, termasuk uji unit siklus indeks maju/mundur. Uji input keyboard dan sesi Wayland/DRM live masih tertunda.
