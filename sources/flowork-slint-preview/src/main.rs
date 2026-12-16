@@ -51,6 +51,10 @@ use crate::system_status::{
     read_system_status, read_volume_status, set_system_volume, set_wifi_radio_enabled,
     toggle_system_mute, HostStatusSnapshot,
 };
+use crate::task_manager::{
+    filter_and_sort_processes, force_kill_process, terminate_process, ProcessInfo, ProcessSort,
+    SystemMetricsSnapshot, TaskManagerSampler,
+};
 use crate::window_tracker::{
     close_running_window, display_title, focus_running_window, list_running_windows,
     minimize_running_window, set_header_menu_open, toggle_running_window_fullscreen,
@@ -92,6 +96,34 @@ struct FileManagerState {
     watched_dir: Option<PathBuf>,
     directory_changed: Arc<AtomicBool>,
     directory_watch_error: Arc<Mutex<Option<String>>>,
+}
+
+struct TaskManagerUiState {
+    query: String,
+    sort_by: ProcessSort,
+    descending: bool,
+    snapshot: Option<SystemMetricsSnapshot>,
+}
+
+enum TaskManagerCommand {
+    Sample,
+    EndTask(u32),
+    ForceKill(u32),
+}
+
+enum TaskManagerEvent {
+    Sample(Result<SystemMetricsSnapshot, String>),
+    ProcessAction {
+        pid: u32,
+        force: bool,
+        result: Result<(), String>,
+    },
+    WorkerFailed(String),
+}
+
+struct TaskManagerWorker {
+    commands: Sender<TaskManagerCommand>,
+    events: mpsc::Receiver<TaskManagerEvent>,
 }
 
 #[derive(Clone, Copy)]
@@ -1208,6 +1240,258 @@ fn to_slint_menu_model(items: &[MenuAction]) -> ModelRc<ContextMenuEntry> {
     ModelRc::new(VecModel::from(entries))
 }
 
+fn to_slint_task_process_model(processes: &[ProcessInfo]) -> ModelRc<TaskProcessEntry> {
+    let entries = processes
+        .iter()
+        .map(|process| TaskProcessEntry {
+            pid: process.pid as i32,
+            name: SharedString::from(process.name.as_str()),
+            cpu: SharedString::from(
+                process
+                    .cpu_percent
+                    .map(|value| format!("{value:.1}%"))
+                    .unwrap_or_else(|| "—".into()),
+            ),
+            memory: SharedString::from(format_bytes(process.resident_memory_bytes)),
+            state: SharedString::from(process.state.to_string()),
+        })
+        .collect::<Vec<_>>();
+    ModelRc::new(VecModel::from(entries))
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{} {}", bytes, UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+fn format_cpu_percent(value: Option<f32>) -> String {
+    value
+        .map(|percent| format!("{percent:.1}%"))
+        .unwrap_or_else(|| "Collecting baseline…".into())
+}
+
+fn sync_task_process_list(ui: &MainWindow, state: &TaskManagerUiState) {
+    let Some(snapshot) = state.snapshot.as_ref() else {
+        ui.set_task_manager_processes(ModelRc::new(VecModel::from(Vec::new())));
+        return;
+    };
+    let processes = filter_and_sort_processes(
+        &snapshot.processes,
+        &state.query,
+        state.sort_by,
+        state.descending,
+    );
+    ui.set_task_manager_processes(to_slint_task_process_model(&processes));
+}
+
+fn apply_task_manager_snapshot(
+    ui: &MainWindow,
+    state: &mut TaskManagerUiState,
+    snapshot: SystemMetricsSnapshot,
+) {
+    let aggregate_cpu = snapshot
+        .cpu_usage
+        .iter()
+        .find(|usage| usage.name == "cpu")
+        .map(|usage| usage.percent);
+    let per_core_cpu = snapshot
+        .cpu_usage
+        .iter()
+        .filter(|usage| usage.name != "cpu")
+        .map(|usage| format!("{} {:.1}%", usage.name, usage.percent))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    ui.set_task_manager_cpu_summary(SharedString::from(if per_core_cpu.is_empty() {
+        format_cpu_percent(aggregate_cpu)
+    } else {
+        format!("{} · {per_core_cpu}", format_cpu_percent(aggregate_cpu))
+    }));
+
+    match &snapshot.memory_usage {
+        Some(memory) => {
+            ui.set_task_manager_memory_summary(SharedString::from(format!(
+                "{} used / {} total · {} free",
+                format_bytes(memory.total_bytes.saturating_sub(memory.available_bytes)),
+                format_bytes(memory.total_bytes),
+                format_bytes(memory.available_bytes)
+            )));
+            ui.set_task_manager_swap_summary(SharedString::from(format!(
+                "{} used / {} total",
+                format_bytes(
+                    memory
+                        .swap_total_bytes
+                        .saturating_sub(memory.swap_free_bytes)
+                ),
+                format_bytes(memory.swap_total_bytes)
+            )));
+        }
+        None => {
+            ui.set_task_manager_memory_summary(SharedString::from("Unavailable"));
+            ui.set_task_manager_swap_summary(SharedString::from("Unavailable"));
+        }
+    }
+
+    let disk_read = snapshot
+        .disk_io
+        .iter()
+        .fold(0_u64, |total, disk| total.saturating_add(disk.read_bytes));
+    let disk_written = snapshot.disk_io.iter().fold(0_u64, |total, disk| {
+        total.saturating_add(disk.written_bytes)
+    });
+    ui.set_task_manager_disk_summary(SharedString::from(format!(
+        "Read {} · written {}",
+        format_bytes(disk_read),
+        format_bytes(disk_written)
+    )));
+
+    let received = snapshot.network_io.iter().fold(0_u64, |total, interface| {
+        total.saturating_add(interface.received_bytes)
+    });
+    let transmitted = snapshot.network_io.iter().fold(0_u64, |total, interface| {
+        total.saturating_add(interface.transmitted_bytes)
+    });
+    ui.set_task_manager_network_summary(SharedString::from(format!(
+        "RX {} · TX {}",
+        format_bytes(received),
+        format_bytes(transmitted)
+    )));
+
+    let gpu = if snapshot.gpu_busy_percent.is_empty() {
+        "GPU unavailable".to_string()
+    } else {
+        snapshot
+            .gpu_busy_percent
+            .iter()
+            .map(|(name, percent)| format!("{name} {percent}%"))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    ui.set_task_manager_gpu_summary(SharedString::from(gpu));
+    let temperatures = if snapshot.temperatures.is_empty() {
+        "Temperature unavailable".to_string()
+    } else {
+        snapshot
+            .temperatures
+            .iter()
+            .map(|temperature| {
+                format!(
+                    "{} {:.1}°C",
+                    temperature.label,
+                    temperature.milli_celsius as f64 / 1000.0
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    ui.set_task_manager_temperature_summary(SharedString::from(temperatures));
+
+    state.snapshot = Some(snapshot);
+    sync_task_process_list(ui, state);
+    ui.set_task_manager_error(SharedString::default());
+}
+
+fn process_sort_from_label(label: &str) -> Option<ProcessSort> {
+    match label {
+        "PID" => Some(ProcessSort::Pid),
+        "Name" => Some(ProcessSort::Name),
+        "CPU" => Some(ProcessSort::Cpu),
+        "Memory" => Some(ProcessSort::Memory),
+        _ => None,
+    }
+}
+
+impl TaskManagerWorker {
+    fn start() -> Result<Self, String> {
+        let (command_sender, command_receiver) = mpsc::channel();
+        let (event_sender, event_receiver) = mpsc::channel();
+        thread::Builder::new()
+            .name("flowork-task-manager".into())
+            .spawn(move || {
+                let mut sampler = match host_task_manager_sampler() {
+                    Ok(sampler) => sampler,
+                    Err(error) => {
+                        if event_sender
+                            .send(TaskManagerEvent::WorkerFailed(error))
+                            .is_err()
+                        {
+                            eprintln!("[Flowork task manager] UI event receiver is unavailable");
+                        }
+                        return;
+                    }
+                };
+                while let Ok(command) = command_receiver.recv() {
+                    let event = match command {
+                        TaskManagerCommand::Sample => {
+                            TaskManagerEvent::Sample(sampler.sample().map_err(|error| {
+                                format!("Could not sample system metrics: {error}")
+                            }))
+                        }
+                        TaskManagerCommand::EndTask(pid) => TaskManagerEvent::ProcessAction {
+                            pid,
+                            force: false,
+                            result: terminate_process(pid)
+                                .map_err(|error| format!("Could not end PID {pid}: {error}")),
+                        },
+                        TaskManagerCommand::ForceKill(pid) => TaskManagerEvent::ProcessAction {
+                            pid,
+                            force: true,
+                            result: force_kill_process(pid)
+                                .map_err(|error| format!("Could not kill PID {pid}: {error}")),
+                        },
+                    };
+                    if event_sender.send(event).is_err() {
+                        eprintln!("[Flowork task manager] UI event receiver is unavailable");
+                        return;
+                    }
+                }
+            })
+            .map_err(|error| format!("Could not start Task Manager worker: {error}"))?;
+
+        Ok(Self {
+            commands: command_sender,
+            events: event_receiver,
+        })
+    }
+}
+
+fn host_task_manager_sampler() -> Result<TaskManagerSampler, String> {
+    let page_size_output = Command::new("getconf")
+        .arg("PAGESIZE")
+        .output()
+        .map_err(|error| format!("Could not query system page size: {error}"))?;
+    if !page_size_output.status.success() {
+        return Err(format!(
+            "Could not query system page size: {}",
+            String::from_utf8_lossy(&page_size_output.stderr).trim()
+        ));
+    }
+    let page_size = String::from_utf8_lossy(&page_size_output.stdout)
+        .trim()
+        .parse::<u64>()
+        .map_err(|error| format!("Invalid system page size: {error}"))?;
+    let logical_cpu_count = thread::available_parallelism()
+        .map_err(|error| format!("Could not determine logical CPU count: {error}"))?
+        .get();
+    TaskManagerSampler::new(
+        "/proc",
+        "/sys/class/drm",
+        "/sys/class/hwmon",
+        page_size,
+        logical_cpu_count,
+    )
+    .map_err(|error| format!("Could not initialize Task Manager sampler: {error}"))
+}
+
 fn to_slint_file_entry(idx: usize, entry: &FsEntry, selected: bool) -> FileEntry {
     FileEntry {
         index: idx as i32,
@@ -2126,6 +2410,17 @@ fn main() -> Result<(), slint::PlatformError> {
     let service_commands = system_service_bridge
         .as_ref()
         .map(SystemServiceBridge::command_sender);
+    let mut task_manager_worker = match TaskManagerWorker::start() {
+        Ok(worker) => Some(worker),
+        Err(error) => {
+            eprintln!("[Flowork task manager] {error}");
+            ui.set_task_manager_error(SharedString::from(error));
+            None
+        }
+    };
+    let task_manager_commands = task_manager_worker
+        .as_ref()
+        .map(|worker| worker.commands.clone());
 
     header
         .window()
@@ -2189,6 +2484,12 @@ fn main() -> Result<(), slint::PlatformError> {
         directory_watch_error,
     }));
     let pending_workflow_input = Rc::new(RefCell::new(None::<(i32, WorkflowInputSpec)>));
+    let task_manager_ui_state = Rc::new(RefCell::new(TaskManagerUiState {
+        query: String::new(),
+        sort_by: ProcessSort::Cpu,
+        descending: true,
+        snapshot: None,
+    }));
     let (workflow_error_sender, workflow_error_receiver) = mpsc::channel();
 
     sync_running_apps(&ui, &header);
@@ -2302,6 +2603,106 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_workflow_error_dismissed(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_workflow_error_open(false);
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Rc::clone(&task_manager_ui_state);
+        ui.on_task_manager_close(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_task_manager_open(false);
+            }
+        });
+        let ui_weak = ui.as_weak();
+        ui.on_task_manager_search_changed(move |query| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let mut state = state.borrow_mut();
+            state.query = query.to_string();
+            sync_task_process_list(&ui, &state);
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let state = Rc::clone(&task_manager_ui_state);
+        ui.on_task_manager_sort_selected(move |label| {
+            let Some(sort_by) = process_sort_from_label(label.as_str()) else {
+                eprintln!("[Flowork task manager] Ignoring unknown sort field: {label}");
+                return;
+            };
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let mut state = state.borrow_mut();
+            if state.sort_by == sort_by {
+                state.descending = !state.descending;
+            } else {
+                state.sort_by = sort_by;
+                state.descending = matches!(sort_by, ProcessSort::Cpu | ProcessSort::Memory);
+            }
+            ui.set_task_manager_sort(SharedString::from(label.as_str()));
+            sync_task_process_list(&ui, &state);
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let commands = task_manager_commands.clone();
+        ui.on_task_manager_end_task(move |pid| {
+            let Ok(pid) = u32::try_from(pid) else {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_task_manager_error(SharedString::from("Invalid process ID."));
+                }
+                return;
+            };
+            let Some(commands) = commands.as_ref() else {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_task_manager_error(SharedString::from(
+                        "Task Manager worker is unavailable.",
+                    ));
+                }
+                return;
+            };
+            if let Err(error) = commands.send(TaskManagerCommand::EndTask(pid)) {
+                eprintln!("[Flowork task manager] Could not queue SIGTERM: {error}");
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_task_manager_error(SharedString::from(format!(
+                        "Could not queue End Task: {error}"
+                    )));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        let commands = task_manager_commands.clone();
+        ui.on_task_manager_force_kill(move |pid| {
+            let Ok(pid) = u32::try_from(pid) else {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_task_manager_error(SharedString::from("Invalid process ID."));
+                }
+                return;
+            };
+            let Some(commands) = commands.as_ref() else {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_task_manager_error(SharedString::from(
+                        "Task Manager worker is unavailable.",
+                    ));
+                }
+                return;
+            };
+            if let Err(error) = commands.send(TaskManagerCommand::ForceKill(pid)) {
+                eprintln!("[Flowork task manager] Could not queue SIGKILL: {error}");
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_task_manager_error(SharedString::from(format!(
+                        "Could not queue Force Kill: {error}"
+                    )));
+                }
             }
         });
     }
@@ -2657,6 +3058,85 @@ fn main() -> Result<(), slint::PlatformError> {
         running_apps_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
             if let (Some(ui), Some(header)) = (ui_weak.upgrade(), header_weak.upgrade()) {
                 sync_running_apps(&ui, &header);
+            }
+        });
+    }
+
+    let task_manager_timer = Timer::default();
+    if let Some(worker) = task_manager_worker.take() {
+        let ui_weak = ui.as_weak();
+        let state = Rc::clone(&task_manager_ui_state);
+        let commands = worker.commands;
+        let events = worker.events;
+        let mut sample_pending = false;
+        let mut worker_disconnected = false;
+        let mut last_sample_request = Instant::now() - Duration::from_secs(2);
+        task_manager_timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+
+            if !worker_disconnected {
+                loop {
+                    match events.try_recv() {
+                        Ok(TaskManagerEvent::Sample(Ok(snapshot))) => {
+                            sample_pending = false;
+                            apply_task_manager_snapshot(&ui, &mut state.borrow_mut(), snapshot);
+                        }
+                        Ok(TaskManagerEvent::Sample(Err(error))) => {
+                            sample_pending = false;
+                            eprintln!("[Flowork task manager] {error}");
+                            ui.set_task_manager_error(SharedString::from(error));
+                        }
+                        Ok(TaskManagerEvent::ProcessAction { pid, force, result }) => {
+                            match result {
+                                Ok(()) => {
+                                    ui.set_task_manager_error(SharedString::from(format!(
+                                        "{} signal sent to PID {pid}.",
+                                        if force { "SIGKILL" } else { "SIGTERM" }
+                                    )));
+                                }
+                                Err(error) => {
+                                    eprintln!("[Flowork task manager] {error}");
+                                    ui.set_task_manager_error(SharedString::from(error));
+                                }
+                            }
+                        }
+                        Ok(TaskManagerEvent::WorkerFailed(error)) => {
+                            worker_disconnected = true;
+                            eprintln!("[Flowork task manager] {error}");
+                            ui.set_task_manager_error(SharedString::from(error));
+                            break;
+                        }
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            worker_disconnected = true;
+                            ui.set_task_manager_error(SharedString::from(
+                                "Task Manager worker stopped unexpectedly.",
+                            ));
+                            break;
+                        }
+                    }
+                }
+
+                if ui.get_task_manager_open()
+                    && !sample_pending
+                    && last_sample_request.elapsed() >= Duration::from_secs(1)
+                {
+                    match commands.send(TaskManagerCommand::Sample) {
+                        Ok(()) => {
+                            sample_pending = true;
+                            last_sample_request = Instant::now();
+                        }
+                        Err(error) => {
+                            worker_disconnected = true;
+                            eprintln!("[Flowork task manager] Could not request sample: {error}");
+                            ui.set_task_manager_error(SharedString::from(format!(
+                                "Task Manager worker stopped: {error}"
+                            )));
+                        }
+                    }
+                }
             }
         });
     }
@@ -3872,6 +4352,100 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[cfg(test)]
+    mod task_manager_ui_tests {
+        use super::super::{
+            format_bytes, format_cpu_percent, host_task_manager_sampler, process_sort_from_label,
+            to_slint_task_process_model, TaskManagerCommand, TaskManagerEvent, TaskManagerWorker,
+        };
+        use crate::task_manager::{ProcessInfo, ProcessSort};
+        use slint::Model;
+        use std::sync::mpsc::RecvTimeoutError;
+        use std::time::Duration;
+
+        #[test]
+        fn task_manager_formats_metric_labels_with_explicit_unavailable_baseline() {
+            assert_eq!(format_bytes(512), "512 B");
+            assert_eq!(format_bytes(1_572_864), "1.5 MiB");
+            assert_eq!(format_cpu_percent(Some(12.34)), "12.3%");
+            assert_eq!(format_cpu_percent(None), "Collecting baseline…");
+        }
+
+        #[test]
+        fn task_manager_sort_controls_map_only_supported_columns() {
+            assert_eq!(process_sort_from_label("PID"), Some(ProcessSort::Pid));
+            assert_eq!(process_sort_from_label("Name"), Some(ProcessSort::Name));
+            assert_eq!(process_sort_from_label("CPU"), Some(ProcessSort::Cpu));
+            assert_eq!(process_sort_from_label("Memory"), Some(ProcessSort::Memory));
+            assert_eq!(process_sort_from_label("GPU"), None);
+        }
+
+        #[test]
+        fn process_snapshot_maps_to_the_native_slint_row_model() {
+            let model = to_slint_task_process_model(&[ProcessInfo {
+                pid: 42,
+                name: "renderer".into(),
+                state: 'S',
+                cpu_ticks: 100,
+                start_time_ticks: 500,
+                resident_memory_bytes: 1_572_864,
+                cpu_percent: Some(12.34),
+            }]);
+
+            assert_eq!(model.row_count(), 1);
+            let row = model.row_data(0).expect("mapped process row");
+            assert_eq!(row.pid, 42);
+            assert_eq!(row.name.as_str(), "renderer");
+            assert_eq!(row.cpu.as_str(), "12.3%");
+            assert_eq!(row.memory.as_str(), "1.5 MiB");
+            assert_eq!(row.state.as_str(), "S");
+        }
+
+        #[test]
+        fn host_task_manager_sampler_reads_current_linux_metrics() {
+            let mut sampler = host_task_manager_sampler().expect("initialize host sampler");
+            let snapshot = sampler.sample().expect("read live host metrics");
+            assert!(snapshot.memory_usage.is_some());
+            assert!(!snapshot.processes.is_empty());
+            assert!(snapshot.cpu_usage.is_empty());
+        }
+
+        #[test]
+        fn task_manager_worker_samples_off_the_ui_thread() {
+            let worker = TaskManagerWorker::start().expect("start Task Manager worker");
+            worker
+                .commands
+                .send(TaskManagerCommand::Sample)
+                .expect("queue asynchronous sample");
+            match worker
+                .events
+                .recv_timeout(Duration::from_secs(5))
+                .expect("receive worker sample")
+            {
+                TaskManagerEvent::Sample(Ok(snapshot)) => {
+                    assert!(snapshot.memory_usage.is_some());
+                    assert!(!snapshot.processes.is_empty());
+                }
+                TaskManagerEvent::Sample(Err(error)) | TaskManagerEvent::WorkerFailed(error) => {
+                    panic!("worker sample failed: {error}")
+                }
+                TaskManagerEvent::ProcessAction { .. } => {
+                    panic!("worker returned a process action for a sample request")
+                }
+            }
+        }
+
+        #[test]
+        fn task_manager_worker_disconnect_is_reported_by_sample_channel() {
+            let worker = TaskManagerWorker::start().expect("start Task Manager worker");
+            drop(worker.commands);
+            assert!(matches!(
+                worker.events.recv_timeout(Duration::from_secs(5)),
+                Err(RecvTimeoutError::Disconnected)
+            ));
+        }
     }
 
     #[test]

@@ -1,0 +1,302 @@
+import { FloworkTheme } from "../../flowork-theme/slint/theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct TaskProcessEntry {
+    pid: int,
+    name: string,
+    cpu: string,
+    memory: string,
+    state: string,
+}
+
+component MetricCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    height: 64px;
+    border-radius: FloworkTheme.radius-sm;
+    background: FloworkTheme.glass-surface-deep;
+    border-width: 1px;
+    border-color: FloworkTheme.glass-border-subtle;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 5px;
+        Text { text: root.label; color: FloworkTheme.accent-secondary; font-size: 9px; font-weight: 700; }
+        Text { text: root.value; color: FloworkTheme.text-primary; font-size: 10px; wrap: word-wrap; overflow: elide; }
+    }
+}
+
+export component TaskManagerPanel inherits Rectangle {
+    in property <string> cpu-summary: "Waiting for sample";
+    in property <string> memory-summary: "Waiting for sample";
+    in property <string> swap-summary: "Waiting for sample";
+    in property <string> disk-summary: "Waiting for sample";
+    in property <string> network-summary: "Waiting for sample";
+    in property <string> gpu-summary: "Not available";
+    in property <string> temperature-summary: "Not available";
+    in property <[TaskProcessEntry]> process-entries: [];
+    in property <string> error-message: "";
+    in property <string> process-sort: "CPU";
+    in-out property <string> search-query: "";
+    in-out property <int> pending-kill-pid: 0;
+
+    callback close();
+    callback search-changed(string);
+    callback sort-selected(string);
+    callback end-task(int);
+    callback force-kill(int);
+
+    background: #000000b8;
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.close(); }
+    }
+
+    Rectangle {
+        width: min(1120px, parent.width - 36px);
+        height: min(780px, parent.height - 36px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: FloworkTheme.radius-window;
+        background: FloworkTheme.glass-surface;
+        border-width: 1px;
+        border-color: FloworkTheme.glass-border-subtle;
+        clip: true;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                height: 42px;
+                spacing: 12px;
+
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: "TASK MANAGER";
+                        color: FloworkTheme.text-primary;
+                        font-size: 17px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: "Linux system snapshot · refreshes every second";
+                        color: FloworkTheme.text-muted;
+                        font-size: 10px;
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                Rectangle {
+                    width: 36px;
+                    height: 32px;
+                    border-radius: FloworkTheme.radius-sm;
+                    background: close-area.has-hover ? FloworkTheme.glass-surface-hover : transparent;
+                    Text {
+                        text: "×";
+                        color: FloworkTheme.text-primary;
+                        font-size: 21px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+
+            if root.error-message != "" : Text {
+                text: root.error-message;
+                color: FloworkTheme.text-danger;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+
+            GridLayout {
+                spacing: 8px;
+                Row {
+                    MetricCard { label: "CPU"; value: root.cpu-summary; }
+                    MetricCard { label: "MEMORY"; value: root.memory-summary; }
+                    MetricCard { label: "SWAP"; value: root.swap-summary; }
+                }
+                Row {
+                    MetricCard { label: "DISK I/O"; value: root.disk-summary; }
+                    MetricCard { label: "NETWORK"; value: root.network-summary; }
+                    MetricCard { label: "GPU / THERMAL"; value: root.gpu-summary + "\n" + root.temperature-summary; }
+                }
+            }
+
+            HorizontalLayout {
+                height: 40px;
+                spacing: 10px;
+
+                Text {
+                    text: "PROCESSES (" + root.process-entries.length + ")";
+                    color: FloworkTheme.accent-primary;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                for sort in ["CPU", "Memory", "Name", "PID"] : Rectangle {
+                    width: 74px;
+                    height: 28px;
+                    border-radius: FloworkTheme.radius-sm;
+                    background: root.process-sort == sort ? FloworkTheme.glass-surface-selected
+                        : sort-area.has-hover ? FloworkTheme.glass-surface-hover : FloworkTheme.glass-surface-deep;
+                    Text {
+                        text: sort;
+                        color: root.process-sort == sort ? FloworkTheme.accent-primary : FloworkTheme.text-secondary;
+                        font-size: 10px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    sort-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.sort-selected(sort); }
+                    }
+                }
+
+                Rectangle {
+                    width: 220px;
+                    height: 32px;
+                    border-radius: FloworkTheme.radius-sm;
+                    background: FloworkTheme.glass-surface-deep;
+                    border-width: 1px;
+                    border-color: FloworkTheme.glass-border-subtle;
+                    TextInput {
+                        x: 9px;
+                        width: parent.width - 18px;
+                        height: parent.height;
+                        text <=> root.search-query;
+                        font-size: 11px;
+                        color: FloworkTheme.text-primary;
+                        edited => { root.search-changed(self.text); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                height: 24px;
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 8px;
+                Text { text: "PID"; width: 54px; color: FloworkTheme.text-muted; font-size: 9px; vertical-alignment: center; }
+                Text { text: "PROCESS"; horizontal-stretch: 1; color: FloworkTheme.text-muted; font-size: 9px; vertical-alignment: center; }
+                Text { text: "CPU"; width: 76px; color: FloworkTheme.text-muted; font-size: 9px; horizontal-alignment: right; vertical-alignment: center; }
+                Text { text: "MEMORY"; width: 90px; color: FloworkTheme.text-muted; font-size: 9px; horizontal-alignment: right; vertical-alignment: center; }
+                Text { text: "STATE"; width: 42px; color: FloworkTheme.text-muted; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; }
+                Rectangle { width: 128px; background: transparent; }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                horizontal-scrollbar-policy: ScrollBarPolicy.as-needed;
+
+                VerticalLayout {
+                    spacing: 3px;
+                    for process in root.process-entries : Rectangle {
+                        height: 34px;
+                        border-radius: FloworkTheme.radius-xs;
+                        background: FloworkTheme.glass-surface-deep;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 6px;
+                            spacing: 8px;
+
+                            Text { text: process.pid; width: 54px; color: FloworkTheme.text-muted; font-size: 10px; vertical-alignment: center; }
+                            Text { text: process.name; horizontal-stretch: 1; color: FloworkTheme.text-primary; font-size: 10px; vertical-alignment: center; overflow: elide; }
+                            Text { text: process.cpu; width: 76px; color: FloworkTheme.text-secondary; font-size: 10px; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: process.memory; width: 90px; color: FloworkTheme.text-secondary; font-size: 10px; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: process.state; width: 42px; color: FloworkTheme.text-muted; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+
+                            Rectangle {
+                                width: 58px;
+                                height: 24px;
+                                border-radius: FloworkTheme.radius-xs;
+                                background: end-area.has-hover ? FloworkTheme.accent-amber-glow : #ffb80016;
+                                Text { text: "END"; color: FloworkTheme.accent-amber; font-size: 9px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                end-area := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.end-task(process.pid); }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 64px;
+                                height: 24px;
+                                border-radius: FloworkTheme.radius-xs;
+                                background: kill-area.has-hover ? FloworkTheme.danger-bg : #ff2d5516;
+                                Text { text: "KILL"; color: FloworkTheme.text-danger; font-size: 9px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                kill-area := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.pending-kill-pid = process.pid; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.pending-kill-pid > 0 : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #000000a8;
+
+        Rectangle {
+            width: 360px;
+            height: 164px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: FloworkTheme.radius-md;
+            background: FloworkTheme.glass-surface;
+            border-width: 1px;
+            border-color: FloworkTheme.danger-border;
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                Text { text: "Force kill PID " + root.pending-kill-pid + "?"; color: FloworkTheme.text-danger; font-size: 15px; font-weight: 700; }
+                Text { text: "SIGKILL cannot be undone. Unsaved process data may be lost."; color: FloworkTheme.text-secondary; font-size: 11px; wrap: word-wrap; vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 92px;
+                        height: 30px;
+                        border-radius: FloworkTheme.radius-sm;
+                        background: cancel-area.has-hover ? FloworkTheme.glass-surface-hover : FloworkTheme.glass-surface-deep;
+                        Text { text: "Cancel"; color: FloworkTheme.text-primary; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                        cancel-area := TouchArea { mouse-cursor: pointer; clicked => { root.pending-kill-pid = 0; } }
+                    }
+                    Rectangle {
+                        width: 106px;
+                        height: 30px;
+                        border-radius: FloworkTheme.radius-sm;
+                        background: FloworkTheme.danger-bg;
+                        Text { text: "Force Kill"; color: FloworkTheme.text-danger; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        confirm-area := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.force-kill(root.pending-kill-pid);
+                                root.pending-kill-pid = 0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

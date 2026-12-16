@@ -102,9 +102,11 @@ Wayland live masih tertunda. Titlebar SSD belum dirender.
 - [x] Helper pencarian proses case-insensitive dan pengurutan deterministik mendukung PID, nama, CPU, dan memori; tes filter dan urutan memori.
 
 Fondasi parser ini sendiri bukan UI Task Manager. Backend sampler snapshot dan
-aksi sinyal proses kini tersedia serta teruji dengan fixture di bagian berikut,
-tetapi polling periodik/background, UI, dan validasi terhadap proses/perangkat
-live belum selesai; item integrasi di Phase 4 tetap terbuka.
+aksi sinyal proses kini tersedia serta teruji dengan fixture di bagian berikut.
+Panel Slint dan sampling periodik lewat worker background juga sudah dibuat
+dan dicatat pada bagian selesai di bawah. Validasi visual pada sesi
+Wayland/DRM, serta ketersediaan GPU/temperatur pada perangkat target, masih
+belum selesai; item integrasi hardware/protokol terkait tetap terbuka.
 
 ### Task manager — Linux sampling dan process control (20 butir baru)
 
@@ -150,6 +152,37 @@ validasi terhadap proses/hardware live tetap belum selesai.
 - [x] Watcher `notify` non-recursive menerima filesystem event dan menandai listing untuk refresh; auto-refresh UI/perpindahan direktori di sesi Wayland masih tertunda.
 - [x] Riwayat fokus MRU disimpan pada state compositor dan digunakan untuk siklus `Alt+Tab`/`Shift+Alt+Tab`; overlay Slint menampilkan jendela yang dipilih. `cargo check --locked --features drm` lulus dan tes DRM lulus 25/25, termasuk uji unit siklus indeks maju/mundur dan encoding state foreign-toplevel. Uji input keyboard serta sesi Wayland/DRM live masih tertunda.
 - [x] Konfigurasi backend DRM aktif pada compositor tidak mengaktifkan XWayland: `cargo tree --locked -e features` tidak menunjukkan feature/dependency XWayland, X11, GTK, Qt, atau libappindicator pada compositor maupun Slint shell. Ini hanya memverifikasi dependency tree kedua crate, bukan dependency closure/runtime ISO.
+
+### Task manager — UI Slint dan integrasi worker (20 verifikasi)
+
+Panel native dan integrasinya berada di `sources/flowork-slint-preview/ui/task_manager.slint`,
+`ui/app.slint`, dan `src/main.rs`. Suite shell lengkap lulus 137/137; enam tes
+khusus memeriksa pemformatan, model row Slint, sort mapping, sampling `/proc`
+host, worker asynchronous, dan disconnect. `cargo check --features
+renderer-wgpu` serta pemeriksaan feature tree shell lulus tanpa X11/XWayland,
+GTK, Qt, atau libappindicator. Uji visual pada sesi Wayland/DRM dan aksi
+SIGTERM/SIGKILL terhadap proses live belum dilakukan.
+
+- [x] Panel monitor sistem disediakan sebagai komponen Slint native tanpa toolkit tambahan.
+- [x] Panel dihubungkan ke state `MainWindow` dan hanya dirender ketika diminta.
+- [x] Shortcut Ctrl/Meta+Shift+Escape membuka dan menutup panel Task Manager.
+- [x] Escape menutup panel saat panel sedang terbuka.
+- [x] Panel menampilkan ringkasan CPU agregat dan per-core bila tersedia.
+- [x] Label CPU menandai baseline awal yang belum tersedia, bukan menampilkan angka palsu.
+- [x] Panel menampilkan RAM terpakai, total, dan tersedia dengan format byte terbaca.
+- [x] Panel menampilkan swap terpakai dan total, termasuk keadaan data tidak tersedia.
+- [x] Panel menggabungkan byte read/write disk dari snapshot sampler.
+- [x] Panel menggabungkan RX/TX jaringan dari snapshot sampler.
+- [x] Kartu GPU menampilkan busy-percent perangkat yang tersedia dan fallback unavailable.
+- [x] Kartu temperatur menampilkan label sensor dan Celsius, dengan fallback unavailable.
+- [x] Daftar proses memetakan PID, nama, CPU, RSS, dan state ke model Slint bertipe.
+- [x] Daftar proses berada dalam ScrollView agar snapshot panjang dapat dinavigasi.
+- [x] Pencarian meneruskan query ke filter case-insensitive backend proses.
+- [x] Sort UI mendukung PID, nama, CPU, dan memori serta toggle arah urut.
+- [x] Sampling diproses oleh thread worker, bukan pada event loop UI.
+- [x] Polling meminta snapshot tiap sekitar satu detik hanya saat panel terbuka.
+- [x] Status sample-pending mencegah permintaan sampling bertumpuk.
+- [x] End Task dan Force Kill diteruskan melalui worker; Force Kill meminta konfirmasi sebelum SIGKILL.
 
 ### Window manager — 17 kontrak unit yang diverifikasi
 

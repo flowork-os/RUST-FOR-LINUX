@@ -14,6 +14,7 @@ import { SpatialSearchBar } from "components/spatial-search-bar.slint";
 import { TopBar } from "components/top-bar.slint";
 import { AgentPanel } from "components/agent-panel.slint";
 import { PresentationPopup } from "components/presentation-popup.slint";
+import { TaskManagerPanel, TaskProcessEntry } from "task_manager.slint";
 import {
     DesktopAgentChatPanel, AgentSessionItem, AgentMessageItem,
     AgentFlowEntry, AgentProfileEntry, AgentToolEntry
@@ -24,7 +25,7 @@ export {
     PlaceItem, StorageItem, FavoriteItem, TagItem,
     BreadcrumbItem, PreviewData, ContextMenuEntry,
     AgentSessionItem, AgentMessageItem,
-    AgentFlowEntry, AgentProfileEntry, AgentToolEntry
+    AgentFlowEntry, AgentProfileEntry, AgentToolEntry, TaskProcessEntry
 }
 
 export component HeaderWindow inherits Window {
@@ -125,6 +126,7 @@ export component MainWindow inherits Window {
     // Desktop shell state (wallpaper, top panel, launcher, file manager, desktop agent)
     in-out property <bool> launcher-open: true;
     in-out property <bool> file-browser-open: false;
+    in-out property <bool> task-manager-open: false;
     in-out property <bool> workflow-picker-mode: false;
     in-out property <string> workflow-picker-title: "";
     in-out property <bool> workflow-error-open: false;
@@ -239,6 +241,19 @@ export component MainWindow inherits Window {
     in property <[AgentProfileEntry]> agent-profiles: [];
     in property <[AgentToolEntry]> agent-tool-statuses: [];
 
+    // Task Manager snapshot state
+    in property <string> task-manager-cpu-summary: "Waiting for sample";
+    in property <string> task-manager-memory-summary: "Waiting for sample";
+    in property <string> task-manager-swap-summary: "Waiting for sample";
+    in property <string> task-manager-disk-summary: "Waiting for sample";
+    in property <string> task-manager-network-summary: "Waiting for sample";
+    in property <string> task-manager-gpu-summary: "Not available";
+    in property <string> task-manager-temperature-summary: "Not available";
+    in property <string> task-manager-error: "";
+    in property <string> task-manager-sort: "CPU";
+    in-out property <string> task-manager-search-query: "";
+    in property <[TaskProcessEntry]> task-manager-processes: [];
+
     // Launcher callbacks
     callback search-changed(string);
     callback category-selected(string);
@@ -256,6 +271,11 @@ export component MainWindow inherits Window {
     callback workflow-file-confirmed();
     callback workflow-file-cancelled();
     callback workflow-error-dismissed();
+    callback task-manager-search-changed(string);
+    callback task-manager-sort-selected(string);
+    callback task-manager-end-task(int);
+    callback task-manager-force-kill(int);
+    callback task-manager-close();
 
     // File Manager callbacks
     callback file-navigate-path(string);
@@ -337,6 +357,23 @@ export component MainWindow inherits Window {
         height: 100%;
 
         capture-key-pressed(event) => {
+            if (root.task-manager-open && event.text == Key.Escape) {
+                root.task-manager-close();
+                return accept;
+            }
+
+            if ((event.modifiers.control || event.modifiers.meta)
+                && event.modifiers.shift && event.text == Key.Escape) {
+                root.task-manager-open = !root.task-manager-open;
+                if (root.task-manager-open) {
+                    root.file-browser-open = false;
+                    root.power-menu-open = false;
+                    root.status-popover-open = false;
+                    root.agent-close-chat();
+                }
+                return accept;
+            }
+
             if (root.presentation-open && event.text == Key.Escape) {
                 root.presentation-close();
                 return accept;
@@ -1111,6 +1148,27 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+
+        if root.task-manager-open : TaskManagerPanel {
+            width: parent.width;
+            height: parent.height;
+            cpu-summary: root.task-manager-cpu-summary;
+            memory-summary: root.task-manager-memory-summary;
+            swap-summary: root.task-manager-swap-summary;
+            disk-summary: root.task-manager-disk-summary;
+            network-summary: root.task-manager-network-summary;
+            gpu-summary: root.task-manager-gpu-summary;
+            temperature-summary: root.task-manager-temperature-summary;
+            process-entries: root.task-manager-processes;
+            error-message: root.task-manager-error;
+            process-sort: root.task-manager-sort;
+            search-query <=> root.task-manager-search-query;
+            close => { root.task-manager-close(); }
+            search-changed(query) => { root.task-manager-search-changed(query); }
+            sort-selected(sort) => { root.task-manager-sort-selected(sort); }
+            end-task(pid) => { root.task-manager-end-task(pid); }
+            force-kill(pid) => { root.task-manager-force-kill(pid); }
         }
 
         if root.workflow-error-open : Rectangle {

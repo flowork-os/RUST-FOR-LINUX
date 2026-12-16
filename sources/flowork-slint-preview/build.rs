@@ -9,6 +9,7 @@ fn main() {
         "ui/context_menu.slint",
         "ui/agent_dock.slint",
         "ui/agent_chat.slint",
+        "ui/task_manager.slint",
         "ui/components/menu-tree.slint",
         "ui/components/spatial-scene.slint",
         "ui/components/spatial-search-bar.slint",

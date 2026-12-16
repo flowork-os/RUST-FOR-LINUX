@@ -23,4 +23,4 @@ STRICT CONSTRAINT — ZERO X11 & ZERO GTK:
 CARA KERJA SEBELUM MULAI KERJA PASTIKAN DULU DI PUSH KE  https://github.com/flowork-os/RUST-FOR-LINUX AGAR JIKA ADA KESALAHAN BISA MABIL DARI SITU, DAN SETELEH KERJA JUGA WAJIB PUSH , UNTUK API GUNAKAN /home/mrflow/flowork-rust-workspace/REPO TANPA MEMBACA UTUH DEMI KEAMANAN,  SETIAP PERUBAHAN WAJIB UPDATE /home/mrflow/flowork-rust-workspace/ARCHITECT.md ATAU /home/mrflow/flowork-rust-workspace/README.md JIKA DI ERLUKAN 
 
 
-tugas kamu sekarang adalah pilih 20 list dari /home/mrflow/flowork-rust-workspace/SISTEM atau /home/mrflow/flowork-rust-workspace/WINDOWSMANAGER yang belum di centang lalu test dan selesaikan, jika sudah yang di centang wajib taruh di abwah dan push ke github
+tugas kamu sekarang adalah pilih 20 list dari /home/mrflow/flowork-rust-workspace/SISTEM atau /home/mrflow/flowork-rust-workspace/WINDOWSMANAGER yang belum di centang lalu test dan selesaikan , buat jika belum ada, sambungka, jika sudah loe centang, yang di centang wajib taruh di abwah dan push ke github jangan ragu kalau harus tes, test pake tty1 saat ini loe hidup di tty7
