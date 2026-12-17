@@ -2923,10 +2923,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                     .take(1000)
                                     .collect::<String>();
                                 let message = if details.is_empty() {
-                                    format!(
-                                        "The installer exited with status {}.",
-                                        output.status
-                                    )
+                                    format!("The installer exited with status {}.", output.status)
                                 } else {
                                     format!("The installer could not start: {details}")
                                 };
