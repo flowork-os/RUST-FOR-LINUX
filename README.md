@@ -135,6 +135,27 @@ administrator password through chat. The resulting
 `~/Downloads/flowork-iso-build/`. The builder refuses to overwrite an existing
 ISO or staging root.
 
+### Debian 13 trixie live-installer ISO
+
+For a Debian 13 target, use the separate `tools/build-flowork-debian-live-iso.sh`
+builder instead of the Ubuntu Noble builder. It uses the Debian trixie archive
+and Debian-specific Calamares/live packages:
+
+```sh
+BUILD_DIR="$HOME/Downloads/flowork-debian-iso-build"
+mkdir -p "$BUILD_DIR/work/apps" "$BUILD_DIR/work/keyring"
+(cd "$BUILD_DIR/work/apps" && apt-get download code google-chrome-stable)
+pkexec debootstrap --arch=amd64 --variant=minbase \
+    trixie "$BUILD_DIR/work/rootfs-trixie" https://deb.debian.org/debian
+
+bash tools/build-flowork-debian-live-iso.sh check \
+    "$BUILD_DIR/work/rootfs-trixie" "$BUILD_DIR"
+pkexec bash tools/build-flowork-debian-live-iso.sh build \
+    "$BUILD_DIR/work/rootfs-trixie" "$BUILD_DIR"
+```
+
+The resulting ISO is `FloworkOS-Debian13-x86_64-Flowork-Installer.iso`.
+
 ### Rust-for-Linux kernel build
 
 The kernel source is `sources/linux-rust-for-linux` at Linux `7.4.0-rc5`

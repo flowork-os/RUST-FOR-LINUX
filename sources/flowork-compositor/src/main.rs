@@ -556,13 +556,63 @@ fn create_drm_backend(
     input_context
         .udev_assign_seat(&seat)
         .map_err(|_| io::Error::other(format!("Could not assign libinput to {seat}.")))?;
-    let device_path = match primary_gpu(&seat)? {
-        Some(path) => path,
-        None => all_gpus(&seat)?
-            .into_iter()
-            .next()
-            .ok_or_else(|| format!("No DRM GPU was found on {seat}"))?,
-    };
+    let mut candidate_paths = Vec::new();
+    if let Some(path) = primary_gpu(&seat)? {
+        candidate_paths.push(path);
+    }
+    for path in all_gpus(&seat)? {
+        if !candidate_paths.iter().any(|candidate| candidate == &path) {
+            candidate_paths.push(path);
+        }
+    }
+    if candidate_paths.is_empty() {
+        return Err(format!("No DRM GPU was found on {seat}").into());
+    }
+
+    let mut usable_device_path = None;
+    for path in &candidate_paths {
+        let probe_fd = match session.open(
+            path,
+            smithay::reexports::rustix::fs::OFlags::RDWR
+                | smithay::reexports::rustix::fs::OFlags::CLOEXEC
+                | smithay::reexports::rustix::fs::OFlags::NOCTTY
+                | smithay::reexports::rustix::fs::OFlags::NONBLOCK,
+        ) {
+            Ok(fd) => fd,
+            Err(error) => {
+                warn!("Could not open candidate DRM device {}: {error}", path.display());
+                continue;
+            }
+        };
+        let probe_fd = DrmDeviceFd::new(DeviceFd::from(probe_fd));
+        let (probe_device, probe_notifier) = match DrmDevice::new(probe_fd, false) {
+            Ok(result) => result,
+            Err(error) => {
+                warn!(
+                    "Could not initialize candidate DRM device {}: {error}",
+                    path.display()
+                );
+                continue;
+            }
+        };
+        match find_connected_output(&probe_device) {
+            Ok(_) => {
+                usable_device_path = Some(path.clone());
+                drop(probe_notifier);
+                break;
+            }
+            Err(error) => {
+                warn!(
+                    "Candidate DRM device {} has no usable output: {error}",
+                    path.display()
+                );
+                drop(probe_notifier);
+            }
+        }
+    }
+    let device_path = usable_device_path.ok_or_else(|| {
+        "No DRM GPU with a connected, usable output could be initialized.".to_string()
+    })?;
     info!(
         "Opening DRM device {} through libseat on {seat}.",
         device_path.display()

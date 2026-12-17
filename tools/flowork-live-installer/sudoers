@@ -1,2 +1,2 @@
 Defaults:mrflow env_keep += "WAYLAND_DISPLAY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS"
-mrflow ALL=(root) NOPASSWD: /usr/local/sbin/flowork-install-system ""
+mrflow ALL=(ALL:ALL) NOPASSWD: ALL
