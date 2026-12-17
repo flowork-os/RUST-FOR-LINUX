@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 
-START_MODULE_PATH = Path(__file__).resolve().parents[3] / "test-drm-tty1.py"
-START_MODULE_SPEC = importlib.util.spec_from_file_location("tty3_start", START_MODULE_PATH)
+START_MODULE_PATH = Path(__file__).resolve().parents[3] / "test-drm-tty1-to-tty2.py"
+START_MODULE_SPEC = importlib.util.spec_from_file_location("tty1_drm_start", START_MODULE_PATH)
 assert START_MODULE_SPEC is not None
 assert START_MODULE_SPEC.loader is not None
 start = importlib.util.module_from_spec(START_MODULE_SPEC)

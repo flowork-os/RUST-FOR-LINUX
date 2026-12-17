@@ -53,7 +53,7 @@ Validasi ini memakai Rust/Cargo 1.100.1. Cargo 1.75 bawaan tidak dapat membaca
 lockfile versi 4, sedangkan Rust 1.88 terlalu lama untuk beberapa dependency
 Slint saat ini; gunakan Cargo >=1.78 dan Rust >=1.96 untuk membangun workspace.
 
-Percobaan menjalankan `test-drm-tty1.py` dari sesi ini ditolak sebelum DRM
+Percobaan menjalankan `test-drm-tty1-to-tty2.py` dari sesi ini ditolak sebelum DRM
 preflight karena proses berjalan tanpa terminal interaktif TTY1; VT aktif tetap
 TTY7 dan tidak diambil alih. Ini bukan uji TTY1 baru. Validasi live sebelumnya
 tetap dibatasi pada bukti yang tercatat di bagian prosedur TTY1.
@@ -288,17 +288,17 @@ sesuai.
 
 Tes ini memeriksa sesi DRM native yang dibatasi 300 detik. Jalankan hanya dari
 sesi login lokal `mrflow` yang aktif pada TTY1; jangan jalankan sebagai root
-atau dari terminal emulator. Pastikan mekanisme pemulihan ke TTY7 tersedia
+atau dari terminal emulator. Pastikan mekanisme pemulihan ke TTY2 tersedia
 sebelum compositor mengambil alih display.
 
 ```sh
 cd /home/mrflow/flowork-rust-workspace
-python3 test-drm-tty1.py --confirm --duration-seconds 300 --url about:blank
+python3 test-drm-tty1-to-tty2.py --confirm --duration-seconds 300 --url about:blank
 ```
 
 Script melakukan preflight tanpa modesetting, memeriksa terminal/sesi,
 menyiapkan timer pemulihan, lalu menjalankan sesi tes terbatas. Setelah timer
-berakhir atau sesi gagal, pastikan kembali ke TTY7 dan tinjau log yang
+berakhir atau sesi gagal, pastikan kembali ke TTY2 dan tinjau log yang
 dihasilkan. Jangan mengubah durasi atau melewati konfirmasi untuk uji rutin.
 
 Bukti pengujian lima menit yang tercatat:

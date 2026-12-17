@@ -9,9 +9,10 @@ mod thumbnail_cache;
 mod window_tracker;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -22,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use futures_util::TryStreamExt;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use slint::{
     Color, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel,
@@ -832,6 +834,15 @@ fn capture_agent_screenshot() -> Result<PathBuf, String> {
         .as_millis();
     let output_path = screenshots_dir.join(format!("MrFlow-{stamp}.png"));
 
+    match capture_grim_screenshot(&output_path) {
+        Ok(path) => Ok(path),
+        Err(grim_error) => capture_portal_screenshot(&output_path).map_err(|portal_error| {
+            format!("{grim_error}; screenshot portal fallback failed: {portal_error}")
+        }),
+    }
+}
+
+fn capture_grim_screenshot(output_path: &Path) -> Result<PathBuf, String> {
     let output = Command::new("grim")
         .arg(&output_path)
         .stdin(Stdio::null())
@@ -851,7 +862,144 @@ fn capture_agent_screenshot() -> Result<PathBuf, String> {
             output_path.display()
         ));
     }
-    Ok(output_path)
+    Ok(output_path.to_path_buf())
+}
+
+fn capture_portal_screenshot(output_path: &Path) -> Result<PathBuf, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("Could not start screenshot portal runtime: {error}"))?;
+    runtime.block_on(capture_portal_screenshot_async(output_path))
+}
+
+async fn capture_portal_screenshot_async(output_path: &Path) -> Result<PathBuf, String> {
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+    let connection = zbus::Connection::session()
+        .await
+        .map_err(|error| format!("Could not connect to the screenshot portal: {error}"))?;
+    let signal_rule = zbus::MatchRule::try_from(
+        "type='signal',interface='org.freedesktop.portal.Request',member='Response'",
+    )
+    .map_err(|error| format!("Could not create screenshot portal signal rule: {error}"))?;
+    let mut signals = zbus::MessageStream::for_match_rule(signal_rule, &connection, Some(8))
+        .await
+        .map_err(|error| format!("Could not listen for screenshot portal responses: {error}"))?;
+    let options = HashMap::from([("interactive", Value::Bool(false))]);
+    let reply = connection
+        .call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.Screenshot"),
+            "Screenshot",
+            &("", options),
+        )
+        .await
+        .map_err(|error| format!("Screenshot portal request failed: {error}"))?;
+    let request_path: OwnedObjectPath = reply
+        .body()
+        .deserialize()
+        .map_err(|error| format!("Could not read screenshot portal request path: {error}"))?;
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let message = signals
+                .try_next()
+                .await
+                .map_err(|error| format!("Could not receive screenshot portal response: {error}"))?
+                .ok_or_else(|| {
+                    "Screenshot portal response stream closed unexpectedly.".to_string()
+                })?;
+            let header = message.header();
+            let is_response = header
+                .path()
+                .is_some_and(|path| path.as_str() == request_path.as_str())
+                && header.interface().is_some_and(|interface| {
+                    interface.as_str() == "org.freedesktop.portal.Request"
+                })
+                && header
+                    .member()
+                    .is_some_and(|member| member.as_str() == "Response");
+            if !is_response {
+                continue;
+            }
+
+            let (response, mut results): (u32, HashMap<String, OwnedValue>) = message
+                .body()
+                .deserialize()
+                .map_err(|error| format!("Could not parse screenshot portal response: {error}"))?;
+            if response != 0 {
+                return Err(if response == 1 {
+                    "Screenshot was cancelled.".to_string()
+                } else {
+                    format!("Screenshot portal returned response {response}.")
+                });
+            }
+            let uri = results.remove("uri").ok_or_else(|| {
+                "Screenshot portal response did not contain a file URI.".to_string()
+            })?;
+            let uri = String::try_from(uri).map_err(|error| {
+                format!("Screenshot portal returned an invalid file URI: {error}")
+            })?;
+            let source_path = local_file_path_from_uri(&uri)?;
+            fs::copy(&source_path, output_path)
+                .map_err(|error| format!("Could not save portal screenshot: {error}"))?;
+
+            let mut file = fs::File::open(output_path)
+                .map_err(|error| format!("Could not verify portal screenshot: {error}"))?;
+            let mut signature = [0_u8; 8];
+            file.read_exact(&mut signature)
+                .map_err(|error| format!("Could not read portal screenshot header: {error}"))?;
+            if signature != [137, 80, 78, 71, 13, 10, 26, 10] {
+                let _ = fs::remove_file(output_path);
+                return Err("Screenshot portal returned a file that is not a PNG.".to_string());
+            }
+            return Ok(output_path.to_path_buf());
+        }
+    })
+    .await
+    .map_err(|_| "Timed out waiting for the screenshot portal.".to_string())?
+}
+
+fn local_file_path_from_uri(uri: &str) -> Result<PathBuf, String> {
+    let encoded_path = uri
+        .strip_prefix("file://")
+        .filter(|path| path.starts_with('/'))
+        .ok_or_else(|| "Screenshot portal returned a non-local file URI.".to_string())?;
+    let bytes = encoded_path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let high = bytes
+                .get(index + 1)
+                .and_then(|byte| hex_digit(*byte))
+                .ok_or_else(|| "Screenshot portal returned malformed URI encoding.".to_string())?;
+            let low = bytes
+                .get(index + 2)
+                .and_then(|byte| hex_digit(*byte))
+                .ok_or_else(|| "Screenshot portal returned malformed URI encoding.".to_string())?;
+            decoded.push((high << 4) | low);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    if decoded.contains(&0) {
+        return Err("Screenshot portal URI contains an invalid null byte.".to_string());
+    }
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(decoded)))
+}
+
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn capture_smithay_nested_screenshot(ipc_socket: &Path) -> Result<PathBuf, String> {
@@ -2690,8 +2838,25 @@ fn execute_context_action(ui: &MainWindow, state: &mut FileManagerState, action_
     }
 }
 
+fn kernel_cmdline_has_live_boot(cmdline: &str) -> bool {
+    cmdline
+        .split_ascii_whitespace()
+        .any(|argument| argument == "boot=live")
+}
+
+fn live_install_available() -> bool {
+    match fs::read_to_string("/proc/cmdline") {
+        Ok(cmdline) => kernel_cmdline_has_live_boot(&cmdline),
+        Err(error) => {
+            eprintln!("[Flowork installer] Could not inspect the kernel command line: {error}");
+            false
+        }
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
+    ui.set_live_install_available(live_install_available());
     let header = HeaderWindow::new()?;
     let mut system_service_bridge = match SystemServiceBridge::start() {
         Ok(bridge) => Some(bridge),
@@ -2721,6 +2886,72 @@ fn main() -> Result<(), slint::PlatformError> {
     let task_manager_commands = task_manager_worker
         .as_ref()
         .map(|worker| worker.commands.clone());
+
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_install_system(move || {
+            let worker_ui_weak = ui_weak.clone();
+            let spawn_result = thread::Builder::new()
+                .name("flowork-live-installer".to_string())
+                .spawn(move || {
+                    let result = Command::new("sudo")
+                        .args(["-n", "/usr/local/sbin/flowork-install-system"])
+                        .output();
+                    let update_ui = move || {
+                        let Some(ui) = worker_ui_weak.upgrade() else {
+                            return;
+                        };
+                        ui.set_installer_launching(false);
+                        match result {
+                            Ok(output) if output.status.success() => {}
+                            Ok(output) => {
+                                let details = String::from_utf8_lossy(&output.stderr)
+                                    .trim()
+                                    .chars()
+                                    .take(1000)
+                                    .collect::<String>();
+                                let message = if details.is_empty() {
+                                    format!(
+                                        "The installer exited with status {}.",
+                                        output.status
+                                    )
+                                } else {
+                                    format!("The installer could not start: {details}")
+                                };
+                                eprintln!("[Flowork installer] {message}");
+                                ui.set_workflow_error_title(SharedString::from(
+                                    "Installer unavailable",
+                                ));
+                                ui.set_workflow_error_message(SharedString::from(message));
+                                ui.set_workflow_error_open(true);
+                            }
+                            Err(error) => {
+                                let message = format!("Could not start the installer: {error}");
+                                eprintln!("[Flowork installer] {message}");
+                                ui.set_workflow_error_title(SharedString::from(
+                                    "Installer unavailable",
+                                ));
+                                ui.set_workflow_error_message(SharedString::from(message));
+                                ui.set_workflow_error_open(true);
+                            }
+                        }
+                    };
+                    if let Err(error) = slint::invoke_from_event_loop(update_ui) {
+                        eprintln!("[Flowork installer] Could not update installer status: {error}");
+                    }
+                });
+            if let Err(error) = spawn_result {
+                let message = format!("Could not start the installer worker: {error}");
+                eprintln!("[Flowork installer] {message}");
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_installer_launching(false);
+                    ui.set_workflow_error_title(SharedString::from("Installer unavailable"));
+                    ui.set_workflow_error_message(SharedString::from(message));
+                    ui.set_workflow_error_open(true);
+                }
+            }
+        });
+    }
 
     header
         .window()
@@ -4525,7 +4756,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     .borrow()
                     .catalog
                     .iter()
-                    .find(|app| matches!(app.id.as_str(), "flowork-connector" | "mrflow-connector"))
+                    .find(|app| {
+                        matches!(
+                            app.id.as_str(),
+                            "flowork-connector" | "mrflow-connector" | "mrflow-router"
+                        )
+                    })
                     .cloned();
                 let mut agent = ag.borrow_mut();
                 agent.notice_message = match connector {
@@ -4703,15 +4939,16 @@ fn main() -> Result<(), slint::PlatformError> {
 mod tests {
     use super::{
         build_spatial_workflow_command, capture_smithay_screenshot_to, create_directory_watcher,
-        extract_presentations, parse_mrflow_stream_event, path_has_allowed_extension,
-        take_ready_speech_chunks, validate_wayland_screenshot_session, validate_workflow_selection,
-        workflow_input_spec, MrFlowStreamEvent, WorkflowInputSpec,
+        extract_presentations, kernel_cmdline_has_live_boot, local_file_path_from_uri,
+        parse_mrflow_stream_event, path_has_allowed_extension, take_ready_speech_chunks,
+        validate_wayland_screenshot_session, validate_workflow_selection, workflow_input_spec,
+        MrFlowStreamEvent, WorkflowInputSpec,
     };
     use notify::{RecursiveMode, Watcher};
     use std::ffi::OsStr;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread;
@@ -4722,6 +4959,17 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn live_installer_is_exposed_only_for_the_exact_live_boot_argument() {
+        assert!(kernel_cmdline_has_live_boot(
+            "BOOT_IMAGE=/vmlinuz boot=live components"
+        ));
+        assert!(!kernel_cmdline_has_live_boot(
+            "BOOT_IMAGE=/vmlinuz boot=live-preview"
+        ));
+        assert!(!kernel_cmdline_has_live_boot("quiet splash"));
     }
 
     #[cfg(test)]
@@ -5085,6 +5333,21 @@ mod tests {
         assert!(validate_wayland_screenshot_session(Some(OsStr::new("wayland-0"))).is_ok());
         assert!(validate_wayland_screenshot_session(Some(OsStr::new(""))).is_err());
         assert!(validate_wayland_screenshot_session(None).is_err());
+    }
+
+    #[test]
+    fn screenshot_portal_decodes_local_file_uris() {
+        assert_eq!(
+            local_file_path_from_uri("file:///tmp/Flowork%20screen.png"),
+            Ok(PathBuf::from("/tmp/Flowork screen.png"))
+        );
+    }
+
+    #[test]
+    fn screenshot_portal_rejects_remote_or_malformed_file_uris() {
+        assert!(local_file_path_from_uri("https://example.invalid/screen.png").is_err());
+        assert!(local_file_path_from_uri("file://server/screens/screen.png").is_err());
+        assert!(local_file_path_from_uri("file:///tmp/screen%2.png").is_err());
     }
 
     #[test]

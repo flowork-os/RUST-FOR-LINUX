@@ -1,0 +1,12 @@
+[Unit]
+Description=Enforce the FloworkOS hostname
+After=local-fs.target dbus.service
+Before=network-pre.target
+ConditionKernelCommandLine=!boot=live
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/flowork-set-hostname
+
+[Install]
+WantedBy=multi-user.target

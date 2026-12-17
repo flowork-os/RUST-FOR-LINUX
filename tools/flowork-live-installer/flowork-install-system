@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+
+[ "$#" -eq 0 ] || {
+    echo "This installer launcher does not accept arguments." >&2
+    exit 2
+}
+[ "${SUDO_USER:-}" = mrflow ] || {
+    echo "The installer must be launched from the Flowork live session." >&2
+    exit 1
+}
+
+cmdline=" $(cat /proc/cmdline) "
+case "$cmdline" in
+    *" boot=live "*) ;;
+    *)
+        echo "The installer is available only in the live preview." >&2
+        exit 1
+        ;;
+esac
+
+[ -r /run/live/medium/live/filesystem.squashfs ] || {
+    echo "The live system image is not mounted." >&2
+    exit 1
+}
+[ "${XDG_RUNTIME_DIR:-}" = /run/user/1000 ] || {
+    echo "The Flowork Wayland session is unavailable." >&2
+    exit 1
+}
+[ -n "${WAYLAND_DISPLAY:-}" ] || {
+    echo "The Flowork Wayland display is unavailable." >&2
+    exit 1
+}
+
+export QT_QPA_PLATFORM=wayland
+exec /usr/bin/calamares

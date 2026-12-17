@@ -120,48 +120,83 @@ pub fn read_system_status() -> HostStatusSnapshot {
 }
 
 pub fn read_volume_status() -> VolumeStatus {
-    let volume_output = match Command::new("pactl")
-        .args(["get-sink-volume", "@DEFAULT_SINK@"])
-        .output()
-    {
-        Ok(output) if output.status.success() => output,
-        Ok(output) => {
-            return unavailable_volume(command_failure("pactl get-sink-volume", &output));
-        }
-        Err(error) => {
-            return unavailable_volume(format!("Could not run pactl: {error}"));
-        }
-    };
-    let Some(percent) = parse_pactl_volume(&String::from_utf8_lossy(&volume_output.stdout)) else {
-        return unavailable_volume("Could not parse default audio sink volume.".to_string());
-    };
+    read_volume_status_with(OsStr::new("pactl"), OsStr::new("wpctl"))
+}
 
-    match Command::new("pactl")
-        .args(["get-sink-mute", "@DEFAULT_SINK@"])
-        .output()
-    {
-        Ok(output) if output.status.success() => {
-            match parse_pactl_mute(&String::from_utf8_lossy(&output.stdout)) {
-                Some(muted) => VolumeStatus {
-                    percent,
-                    label: if muted {
-                        format!("{percent}% (muted)")
-                    } else {
-                        format!("{percent}%")
-                    },
-                    muted,
-                    is_placeholder: false,
-                },
-                None => unavailable_volume("Could not parse default audio sink mute state.".into()),
-            }
-        }
-        Ok(output) => unavailable_volume(command_failure("pactl get-sink-mute", &output)),
-        Err(error) => unavailable_volume(format!("Could not run pactl: {error}")),
+fn read_volume_status_with(pactl: &OsStr, wpctl: &OsStr) -> VolumeStatus {
+    match read_pactl_volume_status(pactl) {
+        Ok(status) => status,
+        Err(pactl_error) => match read_wpctl_volume_status(wpctl) {
+            Ok(status) => status,
+            Err(wpctl_error) => unavailable_volume(format!(
+                "{pactl_error}; PipeWire fallback failed: {wpctl_error}"
+            )),
+        },
     }
 }
 
+fn read_pactl_volume_status(program: &OsStr) -> Result<VolumeStatus, String> {
+    let volume_output = Command::new(program)
+        .args(["get-sink-volume", "@DEFAULT_SINK@"])
+        .output()
+        .map_err(|error| format!("Could not run pactl: {error}"))?;
+    if !volume_output.status.success() {
+        return Err(command_failure("pactl get-sink-volume", &volume_output));
+    }
+    let Some(percent) = parse_pactl_volume(&String::from_utf8_lossy(&volume_output.stdout)) else {
+        return Err("Could not parse default audio sink volume.".to_string());
+    };
+
+    let mute_output = Command::new(program)
+        .args(["get-sink-mute", "@DEFAULT_SINK@"])
+        .output()
+        .map_err(|error| format!("Could not run pactl: {error}"))?;
+    if !mute_output.status.success() {
+        return Err(command_failure("pactl get-sink-mute", &mute_output));
+    }
+    let Some(muted) = parse_pactl_mute(&String::from_utf8_lossy(&mute_output.stdout)) else {
+        return Err("Could not parse default audio sink mute state.".into());
+    };
+
+    Ok(VolumeStatus {
+        percent,
+        label: if muted {
+            format!("{percent}% (muted)")
+        } else {
+            format!("{percent}%")
+        },
+        muted,
+        is_placeholder: false,
+    })
+}
+
+fn read_wpctl_volume_status(program: &OsStr) -> Result<VolumeStatus, String> {
+    let output = Command::new(program)
+        .args(["get-volume", "@DEFAULT_AUDIO_SINK@"])
+        .output()
+        .map_err(|error| format!("Could not run wpctl: {error}"))?;
+    if !output.status.success() {
+        return Err(command_failure("wpctl get-volume", &output));
+    }
+    let Some((percent, muted)) = parse_wpctl_volume(&String::from_utf8_lossy(&output.stdout))
+    else {
+        return Err("Could not parse PipeWire default sink volume.".into());
+    };
+
+    Ok(VolumeStatus {
+        percent,
+        label: if muted {
+            format!("{percent}% (muted)")
+        } else {
+            format!("{percent}%")
+        },
+        muted,
+        is_placeholder: false,
+    })
+}
+
 pub fn set_system_volume(percent: i32) -> Result<(), String> {
-    set_system_volume_with(OsStr::new("pactl"), percent)
+    set_system_volume_with_backends(OsStr::new("pactl"), OsStr::new("wpctl"), percent)
 }
 
 fn set_system_volume_with(program: &OsStr, percent: i32) -> Result<(), String> {
@@ -174,12 +209,40 @@ fn set_system_volume_with(program: &OsStr, percent: i32) -> Result<(), String> {
     )
 }
 
+fn set_system_volume_with_backends(
+    pactl: &OsStr,
+    wpctl: &OsStr,
+    percent: i32,
+) -> Result<(), String> {
+    if !(0..=100).contains(&percent) {
+        return Err("Volume must be between 0 and 100.".to_string());
+    }
+    match set_system_volume_with(pactl, percent) {
+        Ok(()) => Ok(()),
+        Err(pactl_error) => run_wpctl_with(
+            wpctl,
+            &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{percent}%")],
+        )
+        .map_err(|wpctl_error| format!("{pactl_error}; PipeWire fallback failed: {wpctl_error}")),
+    }
+}
+
 pub fn toggle_system_mute() -> Result<(), String> {
-    toggle_system_mute_with(OsStr::new("pactl"))
+    toggle_system_mute_with_backends(OsStr::new("pactl"), OsStr::new("wpctl"))
 }
 
 fn toggle_system_mute_with(program: &OsStr) -> Result<(), String> {
     run_pactl_with(program, &["set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+}
+
+fn toggle_system_mute_with_backends(pactl: &OsStr, wpctl: &OsStr) -> Result<(), String> {
+    match toggle_system_mute_with(pactl) {
+        Ok(()) => Ok(()),
+        Err(pactl_error) => run_wpctl_with(wpctl, &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+            .map_err(|wpctl_error| {
+                format!("{pactl_error}; PipeWire fallback failed: {wpctl_error}")
+            }),
+    }
 }
 
 pub fn set_wifi_radio_enabled(enabled: bool) -> Result<(), String> {
@@ -284,6 +347,20 @@ fn parse_pactl_mute(raw: &str) -> Option<bool> {
     }
 }
 
+fn parse_wpctl_volume(raw: &str) -> Option<(i32, bool)> {
+    let mut fields = raw.split_whitespace();
+    if fields.next()? != "Volume:" {
+        return None;
+    }
+    let factor = fields.next()?.parse::<f64>().ok()?;
+    if !factor.is_finite() || factor < 0.0 {
+        return None;
+    }
+    let percent = (factor * 100.0).round().clamp(0.0, 100.0) as i32;
+    let muted = fields.any(|field| field == "[MUTED]");
+    Some((percent, muted))
+}
+
 fn unavailable_volume(message: String) -> VolumeStatus {
     VolumeStatus {
         percent: 0,
@@ -295,6 +372,10 @@ fn unavailable_volume(message: String) -> VolumeStatus {
 
 fn run_pactl_with(program: &OsStr, args: &[&str]) -> Result<(), String> {
     run_system_command(program, args, "pactl")
+}
+
+fn run_wpctl_with(program: &OsStr, args: &[&str]) -> Result<(), String> {
+    run_system_command(program, args, "wpctl")
 }
 
 fn run_nmcli_with(program: &OsStr, args: &[&str]) -> Result<(), String> {
@@ -569,6 +650,10 @@ mod tests {
                 .map(str::to_string)
                 .collect()
         }
+
+        fn set_script(&self, script: &str) {
+            fs::write(&self.program, script).expect("replace command fixture script");
+        }
     }
 
     impl Drop for CommandFixture {
@@ -715,6 +800,33 @@ mod tests {
     }
 
     #[test]
+    fn parses_wpctl_volume_and_muted_state() {
+        assert_eq!(parse_wpctl_volume("Volume: 0.40\n"), Some((40, false)));
+        assert_eq!(
+            parse_wpctl_volume("Volume: 0.455 [MUTED]\n"),
+            Some((46, true))
+        );
+        assert_eq!(parse_wpctl_volume("Volume: invalid"), None);
+    }
+
+    #[test]
+    fn reads_pipewire_volume_when_pactl_is_unavailable() {
+        let fixture = CommandFixture::new();
+        fixture.set_script("#!/bin/sh\nprintf 'Volume: 0.40 [MUTED]\\n'\n");
+        let missing_pactl = fixture.root.join("missing-pactl");
+
+        assert_eq!(
+            read_volume_status_with(missing_pactl.as_os_str(), fixture.program.as_os_str()),
+            VolumeStatus {
+                percent: 40,
+                label: "40% (muted)".into(),
+                muted: true,
+                is_placeholder: false,
+            }
+        );
+    }
+
+    #[test]
     fn rejects_negative_volume_requests() {
         assert!(set_system_volume(-1).is_err());
     }
@@ -737,6 +849,26 @@ mod tests {
         assert_eq!(
             fixture.recorded_arguments(),
             ["set-sink-volume", "@DEFAULT_SINK@", "100%"]
+        );
+    }
+
+    #[test]
+    fn falls_back_to_wpctl_for_volume_and_mute_controls() {
+        let fixture = CommandFixture::new();
+        let missing_pactl = fixture.root.join("missing-pactl");
+
+        set_system_volume_with_backends(missing_pactl.as_os_str(), fixture.program.as_os_str(), 42)
+            .expect("set PipeWire volume");
+        assert_eq!(
+            fixture.recorded_arguments(),
+            ["set-volume", "@DEFAULT_AUDIO_SINK@", "42%"]
+        );
+
+        toggle_system_mute_with_backends(missing_pactl.as_os_str(), fixture.program.as_os_str())
+            .expect("toggle PipeWire mute");
+        assert_eq!(
+            fixture.recorded_arguments(),
+            ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]
         );
     }
 

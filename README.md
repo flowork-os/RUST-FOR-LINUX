@@ -20,7 +20,8 @@ CLI, Connector, 9Router, and Alacritty.
 - `sources/flowork-theme/slint/` — native Spatial theme tokens used by the shell.
 - `sources/flowork-runtime/` — restored from a GitHub Release asset so large
   prebuilt runtime files do not bloat Git history.
-- `test-drm-tty1.py` — bounded live DRM test for TTY1.
+- `test-drm-tty1-to-tty2.py` — bounded live DRM test from TTY1 with TTY2
+  recovery.
 - `tty1.md` — boot-time desktop selection (TTY1/TTY3/TTY7), Chrome profile
   persistence, autologin, and safe TTY switching.
 - `test-evidence/` — test logs; the ISO build does not copy this directory.
@@ -52,23 +53,23 @@ the next bundle. Keep `REPO` and the uploader script untracked; the PAT in
 
 The test takes over the display for a bounded period, starts the DRM
 compositor, Slint shell, Chrome, and VS Code, and automatically returns to the
-existing TTY7 desktop. Run it from a **local interactive login on TTY1**, as
-the normal user `mrflow`; do not run it from TTY7, SSH, a VS Code terminal, or
+existing TTY2 desktop. Run it from a **local interactive login on TTY1**, as
+the normal user `mrflow`; do not run it from TTY2, SSH, a VS Code terminal, or
 with `sudo`.
 
 From the TTY1 login prompt, run the five-minute test:
 
 ```sh
-python3 /home/mrflow/flowork-rust-workspace/test-drm-tty1.py \
+python3 /home/mrflow/flowork-rust-workspace/test-drm-tty1-to-tty2.py \
   --confirm --duration-seconds 300 --url about:blank
 ```
 
-The script performs a non-modesetting DRM preflight, checks that TTY7 is
+The script performs a non-modesetting DRM preflight, checks that TTY2 is
 available as the fallback, and arms an automatic recovery timer before
 starting the compositor. It refuses to start if the current terminal is not
 the active local TTY1 session. The duration limit is 300 seconds. When the
 test finishes, its cleanup stops the test clients, removes their temporary
-profiles, and activates TTY7.
+profiles, and activates TTY2.
 
 Logs are written to `test-evidence/`:
 
@@ -81,48 +82,66 @@ The five-minute Smithay/Slint/Chrome/VS Code run completed successfully on
 `test-evidence/launcher-20261216-084428-56413.log` and
 `test-evidence/drm-desktop-20261216-084428-56413.log`.
 
-## ISO builder
+## Isolated Ubuntu live-installer ISO
 
-The ISO build entrypoint used by the Downloads release/USB wrapper is
-`/opt/floworkos/iso-builder/build-live-iso.sh`. The workspace documentation is
-inserted into each ISO filesystem at:
+`tools/build-flowork-live-iso.sh` builds a disposable Ubuntu 24.04 Noble
+root filesystem into a hybrid BIOS/UEFI live installer ISO. Unlike the legacy
+`/opt/floworkos/iso-builder/build-live-iso.sh`, it never snapshots `/` or
+copies host user state. It stages the runtime with
+`sources/flowork-runtime/tools/stage-iso-root.sh` and validates its required
+services, payload, and required application launchers before mastering the image.
 
-- `/opt/floworkos/workspace/README.md`
-- `/opt/floworkos/workspace/ARCHITECT.md`
+The ISO boots into a live Flowork Spatial preview. A floating **Install FloworkOS**
+button appears at the lower right only when booted from the live media; it opens
+the Calamares installer. The installer lets the user choose a language,
+keyboard, timezone, target disk/layout, and password. The login name and
+installed hostname are fixed to `mrflow`. Autologin is limited to the live
+preview; the installed system requires the account password at TTY3. Connector
+and 9Router start automatically at boot through the lingering `mrflow` user
+service manager. The ISO includes 9Router, Visual Studio Code, MrFlow, MrFlow
+CLI, and Google Chrome, plus the Connector desktop entry.
 
-The builder checks the generated SquashFS to verify both files match their
-sources. It stages only the seven approved application launchers in the live
-user profile and application menu: Chrome, Visual Studio Code, MrFlow, MrFlow
-CLI, Connector, 9Router, and Alacritty. The Slint desktop exposes exactly eight
-workflow actions: Vocal, Stem Split, Suno 5s, Title Gen, BG Remove, YT Cover,
-4K Render, and Track Split.
+The build host needs `debootstrap`, `squashfs-tools`, and `xorriso`, plus
+official Ubuntu archive signing keys. The VS Code and Chrome `.deb` packages
+must come from their signed official repositories and be placed in
+`~/Downloads/flowork-iso-build/work/apps/`. Prepare and verify the Noble base
+rootfs, then run the builder:
 
-The ISO Smithay desktop defaults to **TTY3 only**; it has no Smithay TTY1 boot
-entry. The builder still snapshots the host root filesystem, however, so the
-seven-launcher allowlist does not remove unrelated installed packages or
-binaries. It removes Cargo target/build products while retaining the running
-compositor and Slint executables; it also excludes development toolchains,
-documentation, stale kernel/module copies, Wine (available through on-demand
-hydration), WhiteSur assets, and selected non-goal applications and runtimes.
-The desktop's voice/vision environments and models remain included for the
-eight workflow actions. The 2026-12-17 BIOS/UEFI image measured
-3,509,452,800 bytes (3.27 GiB), so the 3 GB target is **not met**. The builder
-still snapshots a host root filesystem rather than installing a curated
-package manifest; reaching 3 GB safely requires a dedicated minimal rootfs.
-Host workspace contents, Chrome profiles, and common credential directories
-are excluded.
-The desktop theme comes from the Slint Flowork-Spatial palette and artwork
-compiled with the TTY3 shell. Legacy GTK/XFCE/Plank/Nemo theme settings and
-host `.themes` directories are no longer synchronized; legacy Flowork GTK
-themes and WhiteSur theme assets are excluded from the image.
-The header's **Themes** button opens the user's `~/Themes` folder in the native
-Slint file browser, creating it on first use as a place for future theme
-installer files.
-Pre-build cache cleanup is opt-in via `FLOWORK_ISO_RUN_PREBUILD_CLEAN=1`.
-A builder package also carries the documentation files as fallback inputs when
-the original workspace path is unavailable.
+```sh
+pkexec /usr/bin/apt-get install -y debootstrap squashfs-tools xorriso
+BUILD_DIR="$HOME/Downloads/flowork-iso-build"
+mkdir -p "$BUILD_DIR/work/apps" "$BUILD_DIR/work/keyring"
+(cd "$BUILD_DIR/work/apps" && apt-get download code google-chrome-stable)
+(cd "$BUILD_DIR/work/keyring" && apt-get download ubuntu-keyring)
+dpkg-deb -x "$BUILD_DIR"/work/keyring/ubuntu-keyring_*_all.deb "$BUILD_DIR/work/keyring"
+pkexec debootstrap --arch=amd64 --variant=minbase \
+  --keyring="$BUILD_DIR/work/keyring/usr/share/keyrings/ubuntu-archive-keyring.gpg" \
+  noble "$BUILD_DIR/work/rootfs-noble" https://archive.ubuntu.com/ubuntu
+
+bash tools/build-flowork-live-iso.sh check \
+  "$BUILD_DIR/work/rootfs-noble" "$BUILD_DIR"
+pkexec bash tools/build-flowork-live-iso.sh build \
+  "$BUILD_DIR/work/rootfs-noble" "$BUILD_DIR"
+```
+
+`pkexec` opens the operating system's authentication dialog; never send an
+administrator password through chat. The resulting
+`FloworkOS-24.04-x86_64-Flowork-Installer.iso` and SHA-256 file are written to
+`~/Downloads/flowork-iso-build/`. The builder refuses to overwrite an existing
+ISO or staging root.
+
+This is an early live-installer build, not a production release: it uses
+Ubuntu's packaged kernel, and the partitioning/boot flow still needs a complete
+QEMU install-and-reboot test before real-disk installation. The Linux
+Rust-for-Linux tree still needs a configured, built, and QEMU-tested kernel
+before that kernel can replace Ubuntu's. The legacy host-snapshot builder
+remains available only for its configured Flowork host and should not be run
+on a development host to create this ISO.
+
 The Slint launcher gives nested clients only the private Wayland display,
-removes `DISPLAY`, and does not provide an X11 fallback.
+removes `DISPLAY`, and does not provide an X11 fallback. The desktop theme
+comes from the compiled Flowork-Spatial palette and artwork. Chrome profiles
+and host credentials are not copied into the ISO.
 
 `/home/mrflow/Downloads/burn-and-release-flowork-iso.sh` is a destructive
 USB-flashing and release wrapper, not a documentation editor. It targets
@@ -138,7 +157,8 @@ sources/flowork-runtime/tools/validate-iso-root.sh /path/to/iso-root
 
 ## Current build boundaries
 
-The MrFlow engine, daemons, compositor, and Slint executable in the runtime
-payload are prebuilt x86_64 binaries. The Rust source for the canonical MrFlow
-engine is not present in the Flowork OS source tree. This workspace has not
-yet completed a full reproducible ISO build.
+The MrFlow engine, daemons, and compositor in the runtime payload are prebuilt
+x86_64 binaries. The Rust source for the canonical MrFlow engine is not present
+in the Flowork OS source tree. The live-installer ISO does not by itself
+establish that the Rust-for-Linux kernel boots the desktop or that installation
+and hardware controls have passed QEMU or hardware testing.

@@ -55,7 +55,8 @@ aktifkan file dengan klik ganda untuk melampirkannya, lalu kirim dengan tombol p
 Screenshot meminta output frame langsung dari compositor Smithay melalui IPC
 Wayland privat, menyimpan PNG, lalu melampirkannya ke pesan berikutnya. Tombol panah
 atas/bawah di sisi riwayat menggulir percakapan panjang. Jalur screenshot ini aktif
-saat shell berjalan di dalam compositor Smithay Flowork.
+saat shell berjalan di dalam compositor Smithay Flowork; sesi Wayland lain
+memakai `grim` lalu fallback Screenshot portal D-Bus.
 Tombol kamera di header juga memakai IPC screenshot Smithay yang sama dan
 menyimpan tangkapan seluruh output di `~/Pictures/Screenshots`, dengan status
 berhasil/gagal langsung di header; capture berjalan asynchronous agar UI tidak
@@ -89,7 +90,8 @@ Copy/Cut File Manager tetap terpisah dari system clipboard Wayland.
 Klien yang diluncurkan dari sesi native-only menerima `GDK_BACKEND=wayland`
 dan tanpa `DISPLAY`; launcher tidak menyediakan fallback X11.
 Menu jaringan header mengendalikan radio Wi-Fi melalui NetworkManager `nmcli`
-dan menampilkan error kontrol secara langsung; pengelolaan profil, pemindaian,
+dan menampilkan error kontrol secara langsung. Volume menggunakan `pactl`
+dengan fallback PipeWire `wpctl`; pengelolaan profil jaringan, pemindaian,
 dan penyambungan jaringan belum tersedia sebagai UI native.
 Kontrol Chats/Connector/Voice/New, judul `Session: ...`, dan notifikasi disembunyikan
 saat panel riwayat ditutup, sedangkan input ringkas untuk membuka chat kembali tetap

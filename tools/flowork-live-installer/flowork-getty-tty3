@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+[ "$#" -eq 2 ] || {
+    echo "Usage: flowork-getty-tty3 TTY TERM" >&2
+    exit 2
+}
+[ "$1" = tty3 ] || {
+    echo "Refusing to manage unexpected terminal: $1" >&2
+    exit 2
+}
+
+cmdline=" $(cat /proc/cmdline) "
+case "$cmdline" in
+    *" boot=live "*) exec /sbin/agetty --autologin mrflow --noclear "$1" "$2" ;;
+esac
+
+exec /sbin/agetty --noclear "$1" "$2"

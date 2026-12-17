@@ -63,16 +63,16 @@ If running it manually from the workspace root, use:
 ```
 
 For an interactive Flowork TTY1 test, use the guarded launcher. It verifies
-the current TTY1 login and the existing TTY7 desktop session, runs the
-non-modesetting preflight, arms a systemd recovery timer for TTY7, and only then
+the current TTY1 login and the existing TTY2 desktop session, runs the
+non-modesetting preflight, arms a systemd recovery timer for TTY2, and only then
 starts a 60–300 second test after explicit confirmation:
 
 ```sh
-python3 /home/mrflow/flowork-rust-workspace/test-drm-tty1.py
+python3 /home/mrflow/flowork-rust-workspace/test-drm-tty1-to-tty2.py
 ```
 
 The test starts the Slint shell, Chrome, and VS Code with `DISPLAY` removed and
-Wayland selected. TTY7 is left running as the fallback; the timer reactivates
+Wayland selected. TTY2 is left running as the fallback; the timer reactivates
 its existing logind session if the test does not return normally. Do not invoke
 the DRM compositor directly on a live display: direct invocation does not arm
 a recovery timer. The launcher must be run by the local user directly on TTY1,

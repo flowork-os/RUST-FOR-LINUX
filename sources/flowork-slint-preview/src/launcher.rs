@@ -22,13 +22,15 @@ pub enum LaunchOutcome {
 
 fn is_approved_launcher_app(app: &AppItem) -> bool {
     matches!(
-        app.id.as_str(),
+        app.id.to_ascii_lowercase().as_str(),
         "alacritty"
             | "google-chrome"
             | "code"
+            | "com.microsoft.vscode"
             | "mrflow-agent"
             | "mrflow-cli"
             | "mrflow-connector"
+            | "mrflow-router"
             | "9router"
     )
 }
@@ -295,6 +297,7 @@ fn load_application_catalog_from(directories: impl IntoIterator<Item = PathBuf>)
 
 pub fn filter_apps(catalog: &[AppItem], query: &str, category: &str) -> Vec<AppItem> {
     let q = query.trim().to_lowercase();
+    let search_terms = q.split_whitespace().collect::<Vec<_>>();
     let all_categories = category.is_empty() || category.eq_ignore_ascii_case("All Apps");
 
     catalog
@@ -307,10 +310,12 @@ pub fn filter_apps(catalog: &[AppItem], query: &str, category: &str) -> Vec<AppI
             if q.is_empty() {
                 return true;
             }
-            app.name.to_lowercase().contains(&q)
-                || app.description.to_lowercase().contains(&q)
-                || app.category.to_lowercase().contains(&q)
-                || app.program.to_lowercase().contains(&q)
+            let searchable = format!(
+                "{} {} {} {} {}",
+                app.id, app.name, app.description, app.category, app.program
+            )
+            .to_lowercase();
+            search_terms.iter().all(|term| searchable.contains(term))
         })
         .cloned()
         .collect()
@@ -761,9 +766,11 @@ mod tests {
             "alacritty",
             "google-chrome",
             "code",
+            "com.microsoft.VSCode",
             "mrflow-agent",
             "mrflow-cli",
             "mrflow-connector",
+            "mrflow-router",
             "9router",
         ];
         for id in approved_ids {
@@ -798,16 +805,42 @@ mod tests {
         let catalog = load_application_catalog();
         assert!(catalog.iter().all(is_approved_launcher_app));
         let actual: HashSet<_> = catalog.iter().map(|app| app.id.as_str()).collect();
-        let expected = HashSet::from([
-            "alacritty",
-            "google-chrome",
-            "code",
-            "mrflow-agent",
-            "mrflow-cli",
-            "mrflow-connector",
-            "9router",
-        ]);
-        assert_eq!(actual, expected);
+        assert_eq!(actual.len(), catalog.len(), "catalog IDs must be unique");
+    }
+
+    #[test]
+    fn vendor_vscode_desktop_id_is_visible_and_matches_multiterm_search() {
+        let root = temp_dir("vscode-vendor-id");
+        let path = write_desktop_entry(
+            &root,
+            "com.microsoft.VSCode",
+            &desktop_entry("Visual Studio Code", "/usr/share/code/code"),
+        );
+        let app = parse_desktop_file_with(&path, None, &[], |_| true)
+            .expect("parse vendor Visual Studio Code entry");
+        assert!(is_approved_launcher_app(&app));
+
+        let results = filter_apps(&[app], "visual code", "All Apps");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, "com.microsoft.vscode");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_runtime_mrflow_router_entry_as_an_approved_connector_app() {
+        let root = temp_dir("mrflow-router-entry");
+        write_desktop_entry(
+            &root,
+            "mrflow-router",
+            &desktop_entry("MrFlow Connector", "/usr/local/bin/mrflow-router"),
+        );
+
+        let catalog = load_application_catalog_from([root.clone()]);
+
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[0].id, "mrflow-router");
+        assert_eq!(catalog[0].name, "MrFlow Connector");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start a timed Smithay + Slint + VS Code + Chrome test from TTY1."""
+"""Run a timed Smithay + Slint + VS Code + Chrome test from TTY1, returning to TTY2."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from typing import TextIO
 
 
 TTY_NAME = "/dev/tty1"
-RETURN_TTY = "tty7"
+RETURN_TTY = "tty2"
 RETURN_SESSION = ""
 WORKSPACE_ROOT = Path(__file__).resolve().parent
 BUILD_ROOT = WORKSPACE_ROOT / "build"
@@ -431,8 +431,8 @@ def run_test(seconds: int, url: str, run_id: str, confirmed: bool) -> int:
     try:
         print(
             "\nThis bounded test may take over the display. Its automatic recovery "
-            "timer will reactivate the existing desktop session on TTY7. "
-            "TTY7 remains untouched as the fallback session."
+            "timer will reactivate the existing desktop session on TTY2. "
+            "TTY2 remains untouched as the fallback session."
         )
         if not confirmed and input(
             "Type TEST to start Smithay, Slint, VS Code, and Chrome: "
@@ -624,7 +624,7 @@ def run_test(seconds: int, url: str, run_id: str, confirmed: bool) -> int:
             except OSError as error:
                 print(f"Could not remove temporary VS Code profile {code_profile_dir}: {error}", file=sys.stderr)
         if timer_armed and not activate_return_session():
-            print("Could not activate TTY7 automatically; press Ctrl+Alt+F7.", file=sys.stderr)
+            print("Could not activate TTY2 automatically; press Ctrl+Alt+F2.", file=sys.stderr)
 
 
 def run_launcher(
@@ -658,19 +658,19 @@ def run_launcher(
         ).stdout.splitlines()
     except (OSError, subprocess.SubprocessError) as error:
         return fail(f"Could not inspect logind sessions: {error}")
-    tty7_sessions = [
+    tty2_sessions = [
         fields[0]
         for line in sessions
         if len(fields := line.split()) >= 5 and fields[4] == RETURN_TTY
     ]
-    if len(tty7_sessions) != 1:
-        return fail(f"Expected one desktop session on {RETURN_TTY}; found {len(tty7_sessions)}.")
+    if len(tty2_sessions) != 1:
+        return fail(f"Expected one desktop session on {RETURN_TTY}; found {len(tty2_sessions)}.")
     try:
         properties = subprocess.run(
             [
                 "/usr/bin/loginctl",
                 "show-session",
-                tty7_sessions[0],
+                tty2_sessions[0],
                 "--no-pager",
                 "-p",
                 "User",
@@ -694,15 +694,15 @@ def run_launcher(
     expected = {
         f"User={os.getuid()}",
         "Seat=seat0",
-        "VTNr=7",
-        "TTY=tty7",
+        "VTNr=2",
+        "TTY=tty2",
         "Class=user",
         "Remote=no",
     }
     if not expected.issubset(properties):
-        return fail("The TTY7 session is not the expected local user desktop; refusing DRM test.")
+        return fail("The TTY2 session is not the expected local user desktop; refusing DRM test.")
     global RETURN_SESSION
-    RETURN_SESSION = tty7_sessions[0]
+    RETURN_SESSION = tty2_sessions[0]
 
     try:
         subprocess.run(["sudo", "-n", "true"], check=True)
@@ -711,7 +711,7 @@ def run_launcher(
 
     print("TTY1 bounded desktop test")
     print("This starts Smithay, the native Slint shell, VS Code, and Google Chrome.")
-    print("TTY7 is the verified fallback; the test will not stop or modify that session.")
+    print("TTY2 is the verified fallback; the test will not stop or modify that session.")
     seconds = duration_seconds if duration_seconds is not None else get_duration()
     if not MIN_SECONDS <= seconds <= MAX_SECONDS:
         return fail(f"Test duration must be between {MIN_SECONDS} and {MAX_SECONDS} seconds.")

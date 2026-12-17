@@ -148,6 +148,8 @@ export component MainWindow inherits Window {
     in-out property <string> presentation-content: "";
     in-out property <string> pending-power-action: "";
     in-out property <string> power-error-message: "";
+    in property <bool> live-install-available: false;
+    in-out property <bool> installer-launching: false;
 
     // Launcher state
     in-out property <string> search-query: "";
@@ -270,6 +272,7 @@ export component MainWindow inherits Window {
     callback search-changed(string);
     callback category-selected(string);
     callback launch-app(int);
+    callback install-system();
     callback power-action-requested(string);
     callback power-action-confirmed(string);
     callback focus-running-app(string);
@@ -1216,6 +1219,41 @@ export component MainWindow inherits Window {
             sort-selected(sort) => { root.task-manager-sort-selected(sort); }
             end-task(pid) => { root.task-manager-end-task(pid); }
             force-kill(pid) => { root.task-manager-force-kill(pid); }
+        }
+
+        if root.live-install-available : Rectangle {
+            x: parent.width - 236px;
+            y: parent.height - 76px;
+            width: 212px;
+            height: 52px;
+            border-radius: FloworkTheme.radius-control;
+            background: install-button-touch.pressed
+                ? FloworkTheme.start-btn-active
+                : install-button-touch.has-hover
+                    ? FloworkTheme.start-btn-hover
+                    : FloworkTheme.accent-primary;
+            border-width: 1px;
+            border-color: FloworkTheme.accent-primary-bright;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.installer-launching ? "Launching installer..." : "Install FloworkOS";
+                color: FloworkTheme.text-primary;
+                font-size: 14px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            install-button-touch := TouchArea {
+                enabled: !root.installer-launching;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.installer-launching = true;
+                    root.install-system();
+                }
+            }
         }
 
         if root.workflow-error-open : Rectangle {

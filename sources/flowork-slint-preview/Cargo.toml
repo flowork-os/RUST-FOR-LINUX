@@ -10,6 +10,7 @@ renderer-wgpu = ["slint/renderer-femtovg-wgpu", "slint/unstable-wgpu-30"]
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures-util = "0.3"
 flate2 = "1"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 mime_guess = "2"

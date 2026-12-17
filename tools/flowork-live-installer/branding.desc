@@ -1,0 +1,14 @@
+---
+componentName: flowork
+
+windowExpanding: fullscreen
+
+strings:
+    productName: FloworkOS
+    shortProductName: FloworkOS
+    version: 24.04 Live
+    shortVersion: Noble
+    versionedName: FloworkOS 24.04 Live
+    shortVersionedName: FloworkOS
+    bootloaderEntryName: FloworkOS
+    productUrl: https://floworkos.com/
