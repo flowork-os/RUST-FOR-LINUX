@@ -298,7 +298,7 @@ rm -f -- "${ROOTFS}/etc/resolv.conf"
 ln -s /run/systemd/resolve/stub-resolv.conf "${ROOTFS}/etc/resolv.conf"
 printf 'floworkos\n' > "${ROOTFS}/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 floworkos\n' > "${ROOTFS}/etc/hosts"
-printf 'squashfs\noverlay\nloop\niso9660\n' > "${ROOTFS}/etc/initramfs-tools/modules"
+printf 'squashfs\noverlay\nloop\niso9660\nvirtio_gpu\n' > "${ROOTFS}/etc/initramfs-tools/modules"
 chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive update-initramfs -u -k all
 
 KERNEL_IMAGE="$(find "${ROOTFS}/boot" -maxdepth 1 -type f -name 'vmlinuz-*' -print | sort -V | tail -n 1)"

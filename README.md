@@ -99,7 +99,8 @@ installed hostname are fixed to `mrflow`. Autologin is limited to the live
 preview; the installed system requires the account password at TTY3. Connector
 and 9Router start automatically at boot through the lingering `mrflow` user
 service manager. The ISO includes 9Router, Visual Studio Code, MrFlow, MrFlow
-CLI, and Google Chrome, plus the Connector desktop entry.
+CLI, and Google Chrome, plus the Connector desktop entry. The live initramfs
+loads `virtio_gpu` so QEMU can provide the DRM device required by the desktop.
 
 The build host needs `debootstrap`, `squashfs-tools`, and `xorriso`, plus
 official Ubuntu archive signing keys. The VS Code and Chrome `.deb` packages
