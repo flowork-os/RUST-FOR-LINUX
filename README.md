@@ -131,13 +131,60 @@ administrator password through chat. The resulting
 `~/Downloads/flowork-iso-build/`. The builder refuses to overwrite an existing
 ISO or staging root.
 
-This is an early live-installer build, not a production release: it uses
-Ubuntu's packaged kernel, and the partitioning/boot flow still needs a complete
-QEMU install-and-reboot test before real-disk installation. The Linux
-Rust-for-Linux tree still needs a configured, built, and QEMU-tested kernel
-before that kernel can replace Ubuntu's. The legacy host-snapshot builder
-remains available only for its configured Flowork host and should not be run
-on a development host to create this ISO.
+### Rust-for-Linux kernel build
+
+The kernel source is `sources/linux-rust-for-linux` at Linux `7.4.0-rc5`
+(Rust-for-Linux `rust-next` snapshot). This is a pre-release kernel, not a
+production/stable kernel. The verified build uses the Ubuntu 6.8 x86_64 config
+as a hardware-support baseline, enables `CONFIG_RUST`, and disables
+`CONFIG_MODVERSIONS` because this tree requires DWARF-based symbol versioning
+when Rust and module versioning are enabled.
+
+Install the Rust standard-library sources and check the toolchain:
+
+```sh
+rustup component add rust-src
+make -C sources/linux-rust-for-linux LLVM=1 rustavailable
+```
+
+Configure and build outside the source tree:
+
+```sh
+KERNEL_SRC="$PWD/sources/linux-rust-for-linux"
+BUILD_DIR="$HOME/Downloads/flowork-rust-kernel-build"
+BASE_CONFIG="$HOME/Downloads/flowork-iso-build/work/rootfs-noble/boot/config-6.8.0-155-generic"
+mkdir -p "$BUILD_DIR"
+cp "$BASE_CONFIG" "$BUILD_DIR/.config"
+"$KERNEL_SRC/scripts/config" --file "$BUILD_DIR/.config" \
+  --enable RUST --disable MODVERSIONS \
+  --set-str LOCALVERSION "-flowork-rust" --disable LOCALVERSION_AUTO \
+  --set-str SYSTEM_TRUSTED_KEYS "" --set-str SYSTEM_REVOCATION_KEYS ""
+make -C "$KERNEL_SRC" O="$BUILD_DIR" LLVM=1 olddefconfig
+make -C "$KERNEL_SRC" O="$BUILD_DIR" LLVM=1 -j"$(nproc)"
+make -C "$KERNEL_SRC" O="$BUILD_DIR" LLVM=1 \
+  INSTALL_MOD_PATH="$BUILD_DIR" INSTALL_MOD_STRIP=1 modules_install
+```
+
+To package it without replacing the existing Ubuntu-kernel ISO, the packager
+copies the live rootfs and boot skeleton into a new output directory, installs
+the matching modules/initramfs, and builds a separate hybrid ISO:
+
+```sh
+pkexec bash tools/package-flowork-rust-kernel-iso.sh \
+  "$HOME/Downloads/flowork-iso-build/work/rootfs-noble" \
+  "$HOME/Downloads/flowork-iso-build/work/iso-root" \
+  "$HOME/Downloads/flowork-rust-kernel-build" \
+  "$HOME/Downloads/flowork-rust-iso-build-verified"
+```
+
+The kernel and matching initramfs booted in QEMU with the ISO attached as live
+media, reached the `floworkos` serial login prompt, and initialized the
+`virtio_gpu` DRM framebuffer. This direct-kernel test bypasses the ISO boot
+menus; BIOS/UEFI menu boot, visual desktop interaction, and Calamares
+install-and-reboot are still unverified, so this is not a production release.
+The existing Ubuntu-kernel ISO remains the rollback image. The legacy
+host-snapshot builder remains available only for its configured Flowork host
+and should not be run on a development host to create an ISO.
 
 The Slint launcher gives nested clients only the private Wayland display,
 removes `DISPLAY`, and does not provide an X11 fallback. The desktop theme

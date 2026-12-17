@@ -27,10 +27,10 @@ Build desktop target hanya menyertakan jalur native Wayland.
 | Compositor | Source Rust/Smithay tersedia. Cargo hanya mengekspos backend DRM; fitur Winit/XWayland tidak tersedia untuk build standar. Screencopy memiliki unit test, tetapi klien screencopy live belum diuji. |
 | Shell | Source Slint berjalan sebagai klien Wayland dan memakai token tema native dari `sources/flowork-theme/slint/`, dengan palette Flowork-Spatial TTY3 (`#0d1117`, `#161b22`, `#1c2128`, `#e6edf3`, aksen `#00ff66`/`#00f2fe`) dan font Inter. Launcher membatasi aplikasi ke allowlist tanpa fallback X11. Suite shell terakhir lulus 192/192 pada 2026-12-17 untuk renderer default; polling daftar window dan aksi window/header IPC berjalan di worker agar tidak menahan event loop Slint, tetapi interaksi live belum divalidasi. Tombol Themes pada header membuka folder `~/Themes` di file browser native Slint. Preview raster file manager membuat thumbnail pada worker dan memakai cache privat, dengan tes ukuran output, reuse, serta penolakan input invalid/oversized. Task Manager memiliki panel Slint, sampling periodik via worker, serta kontrol TERM/KILL yang diuji pada jalur backend, tetapi aksi proses live dan tampilan Wayland/DRM belum divalidasi. Status popover memuat slider brightness native; pembacaan sysfs dan konversi diuji dengan fixture, sedangkan host verifikasi tidak memiliki backlight sehingga aksi logind belum diuji live. Build `renderer-wgpu` lolos `cargo check`; feature tree shell tidak menunjukkan X11/XWayland, GTK, Qt, atau libappindicator. Aksi power mengalir lewat logind, sementara proxy/signal daemon lain belum diimplementasi. |
 | wgpu | Feature Slint `renderer-wgpu` bersifat opt-in. Build dan smoke test singkat pernah lolos. Tes TTY1 300 detik menggunakan shell dari build wgpu, tetapi visual, input, presentasi, dan multi-window belum tervalidasi. |
-| Kernel | Source Linux/Rust-for-Linux menjadi dasar pekerjaan kernel. ISO builder yang sekarang digunakan masih mengambil kernel/initrd dari host; kernel mandiri hasil integrasi Rust belum dibuktikan sebagai kernel boot ISO. |
+| Kernel | Tree Rust-for-Linux `7.4.0-rc5` sudah dibangun out-of-tree dengan `CONFIG_RUST=y` dan driver live-boot yang diperlukan. Boot langsung kernel/initramfs di QEMU mencapai login serial dan menginisialisasi `virtio_gpu` DRM framebuffer. Kernel masih dominan C; dukungan dan abstraksi Rust diaktifkan, bukan seluruh kernel ditulis ulang. |
 | MrFlow | Runtime prebuilt tersedia. Source engine Rust canonical tidak tersedia di workspace ini, jadi jangan menyebut engine tersebut dibangun dari source di sini. |
 | Runtime 12 pilar | Struktur dan aset runtime tersedia dalam berbagai tingkat kelengkapan. Keberadaan direktori tidak menjamin semua fitur atau kontennya sudah lengkap. |
-| ISO | Build hybrid BIOS/UEFI pada 2026-12-17 lulus preflight dan verifikasi payload compositor, Slint, aplikasi inti, kernel terpilih, dan dokumentasi. Ukuran 3,509,452,800 byte (3.27 GiB), masih di atas target 3 GB. Builder masih memakai snapshot rootfs host; boot live dari ISO ini belum diuji. |
+| ISO | ISO Ubuntu-kernel yang dibuat pada 2026-12-17 tetap tersedia sebagai rollback. ISO Rust-kernel hybrid BIOS/UEFI sudah dibuat dan payload live diuji melalui direct-kernel QEMU boot. Boot menu BIOS/UEFI, tampilan desktop visual, dan instalasi/reboot Calamares belum diuji. |
 
 ### Verifikasi workspace — 2026-12-16
 
@@ -87,10 +87,13 @@ sistem. Pekerjaan Rust for Linux adalah arah integrasi kernel; proyek ini tidak
 mengklaim bahwa seluruh kernel atau driver Flowork sudah ditulis ulang dalam
 Rust.
 
-ISO builder saat ini memakai kernel dan initrd dari host build. Karena itu,
-keberhasilan membuat sesi desktop tidak membuktikan bahwa kernel mandiri telah
-dibangun atau di-boot. Pemisahan kernel build dan integrasi boot ISO masih
-menjadi pekerjaan tersendiri.
+`tools/build-flowork-live-iso.sh` tetap memilih kernel yang tersedia di rootfs
+Ubuntu. Untuk kernel Rust-for-Linux, gunakan build out-of-tree dan
+`tools/package-flowork-rust-kernel-iso.sh`, yang menyalin rootfs/boot skeleton
+dan memasangkan kernel, modul, serta initramfs versi sama tanpa menimpa ISO
+Ubuntu yang ada. QEMU direct boot dengan ISO sebagai live media sudah mencapai
+login serial dan menginisialisasi `virtio_gpu`; jalur boot ISO BIOS/UEFI dan
+desktop grafis belum teruji, jadi hasil ini belum dianggap rilis bootable.
 
 ### 4.2 Compositor Wayland — Smithay
 
