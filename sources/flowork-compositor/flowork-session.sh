@@ -49,6 +49,17 @@ runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 restart_marker="$runtime_dir/flowork-session.restart"
 stop_marker="$runtime_dir/flowork-session.stop"
 app_launcher_pid=""
+session_log="$runtime_dir/flowork-session.log"
+mkdir -p "$runtime_dir" 2>/dev/null || true
+printf 'Flowork session starting on %s at %s\n' "$session_tty" "$(date 2>/dev/null || true)" > "$session_log"
+printf 'Flowork session starting on /dev/%s\n' "$session_tty" > /dev/console 2>/dev/null || true
+
+report_session_log() {
+    if [ -s "$session_log" ]; then
+        tail -n 80 "$session_log" > /dev/tty3 2>/dev/null || true
+        tail -n 80 "$session_log" > /dev/console 2>/dev/null || true
+    fi
+}
 
 cleanup_stale_sockets() {
     rm -f "$runtime_dir"/wayland-[0-9]* 2>/dev/null || true
@@ -98,11 +109,14 @@ while true; do
     cleanup_stale_sockets
 
     status=0
-    XDG_VTNR="$session_vt" "$compositor" --backend drm --session < "$console_device" &
+    XDG_VTNR="$session_vt" "$compositor" --backend drm --session < "$console_device" \
+        >> "$session_log" 2>&1 &
     compositor_pid=$!
     "$app_launcher" "$compositor_pid" &
     app_launcher_pid=$!
     wait "$compositor_pid" || status=$?
+    printf 'Flowork compositor exited (status %s)\n' "$status" >> "$session_log"
+    report_session_log
     stop_native_apps()
 
     if [ -f "$stop_marker" ]; then

@@ -70,7 +70,9 @@ BUILD_HOME="$(getent passwd "$PKEXEC_UID" | cut -d: -f6)"
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop" ||
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui" ||
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui-fixed" ||
-    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui-fixed2" ]] ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui-fixed2" ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui-fixed3" ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-diagnostic" ]] ||
     fail "Output must be a dedicated Flowork Rust ISO build directory under Downloads."
 [[ ! -e "$OUTPUT_DIR" ]] || fail "Refusing to overwrite existing output directory: ${OUTPUT_DIR}"
 
@@ -106,6 +108,8 @@ install -D -m 0755 "${WORKSPACE_ROOT}/build/flowork-compositor-drm/release/flowo
     "${ROOTFS}/opt/floworkos/engine/flowork-compositor/flowork-compositor"
 install -D -m 0755 "${WORKSPACE_ROOT}/sources/flowork-slint-preview/target/release/flowork-slint-preview" \
     "${ROOTFS}/opt/floworkos/engine/flowork-slint-preview/target/release/flowork-slint-preview"
+install -D -m 0644 "${RUNTIME_DIR}/system/profile.d/flowork-session-mode-tty3.sh" \
+    "${ROOTFS}/etc/profile.d/flowork-session-mode-tty3.sh"
 grep -qx 'virtio_gpu' "${ROOTFS}/etc/initramfs-tools/modules" ||
     fail "The live initramfs must include virtio_gpu."
 
@@ -141,6 +145,10 @@ mount -t proc proc "${ROOTFS}/proc"
 mount --rbind /sys "${ROOTFS}/sys"
 mount --make-rslave "${ROOTFS}/sys"
 chroot "$ROOTFS" /sbin/depmod -a "$KERNEL_VERSION"
+if [[ "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-diagnostic" ]]; then
+    printf 'mrflow:flowork\n' | chroot "$ROOTFS" /usr/sbin/chpasswd
+    chroot "$ROOTFS" /usr/bin/passwd -u mrflow
+fi
 chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
     apt-get install -y --no-install-recommends plymouth plymouth-themes
 install -d "${ROOTFS}/usr/share/plymouth/themes/flowork-cyber"
@@ -204,19 +212,25 @@ fi
 
 menuentry "FloworkOS Live (Linux Rust ${KERNEL_VERSION}, TTY3)" --id flowork-smithay-tty3 {
     search --no-floppy --set=root --file /live/vmlinuz
-    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
     initrd /live/initrd.img
 }
 
 menuentry "FloworkOS Live (TTY3 text recovery)" {
     search --no-floppy --set=root --file /live/vmlinuz
-    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target ---
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target ---
     initrd /live/initrd.img
 }
 
 menuentry "FloworkOS Installer (live session)" {
     search --no-floppy --set=root --file /live/vmlinuz
-    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
+    initrd /live/initrd.img
+}
+
+menuentry "FloworkOS Serial diagnostic (no compositor)" {
+    search --no-floppy --set=root --file /live/vmlinuz
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos loglevel=7 systemd.show_status=1 rd.udev.log_level=7 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target ---
     initrd /live/initrd.img
 }
 EOF
@@ -232,17 +246,22 @@ LABEL smithay-tty3
     MENU LABEL ^FloworkOS Rust Desktop (TTY3)
     MENU DEFAULT
     KERNEL /live/vmlinuz
-    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
 
 LABEL safe
     MENU LABEL FloworkOS Live (TTY3 text recovery)
     KERNEL /live/vmlinuz
-    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target
 
 LABEL install
     MENU LABEL ^FloworkOS Installer (live session)
     KERNEL /live/vmlinuz
-    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
+
+LABEL diagnostic
+    MENU LABEL FloworkOS Serial diagnostic (no compositor)
+    KERNEL /live/vmlinuz
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos loglevel=7 systemd.show_status=1 rd.udev.log_level=7 console=ttyS0,115200n8 console=tty3 systemd.unit=multi-user.target
 EOF
 printf '%s\n' "$KERNEL_VERSION" > "${ISO_ROOT}/live/kernel-release"
 
