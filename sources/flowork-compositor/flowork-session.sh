@@ -98,7 +98,7 @@ while true; do
     cleanup_stale_sockets
 
     status=0
-    XDG_VTNR="$session_vt" "$compositor" --backend drm --session &
+    XDG_VTNR="$session_vt" "$compositor" --backend drm --session < "$console_device" &
     compositor_pid=$!
     "$app_launcher" "$compositor_pid" &
     app_launcher_pid=$!

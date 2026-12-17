@@ -583,7 +583,17 @@ fn create_drm_backend(
     let egl_display = unsafe { EGLDisplay::new(gbm.clone())? };
     let egl_context = EGLContext::new(&egl_display)?;
     let mut renderer = unsafe { GlesRenderer::new(egl_context)? };
-    renderer.bind_wl_display(display_handle)?;
+    match renderer.bind_wl_display(display_handle) {
+        Ok(()) => {}
+        Err(smithay::backend::egl::Error::EglExtensionNotSupported(extensions))
+            if extensions == &["EGL_WL_bind_wayland_display"] =>
+        {
+            warn!(
+                "EGL_WL_bind_wayland_display is unavailable; legacy EGL-buffer import is disabled."
+            );
+        }
+        Err(error) => return Err(error.into()),
+    }
     let renderer_formats = renderer
         .egl_context()
         .dmabuf_render_formats()

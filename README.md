@@ -103,13 +103,17 @@ CLI, and Google Chrome, plus the Connector desktop entry. The live initramfs
 loads `virtio_gpu` so QEMU can provide the DRM device required by the desktop.
 
 The build host needs `debootstrap`, `squashfs-tools`, and `xorriso`, plus
-official Ubuntu archive signing keys. The VS Code and Chrome `.deb` packages
-must come from their signed official repositories and be placed in
+official Ubuntu archive signing keys. Building the DRM compositor also needs
+Rust/Cargo, `pkg-config`, and the Wayland/DRM development libraries. The VS
+Code and Chrome `.deb` packages must come from their signed official
+repositories and be placed in
 `~/Downloads/flowork-iso-build/work/apps/`. Prepare and verify the Noble base
 rootfs, then run the builder:
 
 ```sh
-pkexec /usr/bin/apt-get install -y debootstrap squashfs-tools xorriso
+pkexec /usr/bin/apt-get install -y debootstrap squashfs-tools xorriso \
+  libseat-dev libinput-dev libudev-dev libgbm-dev libegl-dev \
+  libxkbcommon-dev libwayland-dev pkg-config
 BUILD_DIR="$HOME/Downloads/flowork-iso-build"
 mkdir -p "$BUILD_DIR/work/apps" "$BUILD_DIR/work/keyring"
 (cd "$BUILD_DIR/work/apps" && apt-get download code google-chrome-stable)
@@ -165,9 +169,19 @@ make -C "$KERNEL_SRC" O="$BUILD_DIR" LLVM=1 \
   INSTALL_MOD_PATH="$BUILD_DIR" INSTALL_MOD_STRIP=1 modules_install
 ```
 
-To package it without replacing the existing Ubuntu-kernel ISO, the packager
-copies the live rootfs and boot skeleton into a new output directory, installs
-the matching modules/initramfs, and builds a separate hybrid ISO:
+Build the DRM compositor first; the packager installs this source-built binary
+instead of the prebuilt compositor in the runtime payload:
+
+```sh
+CARGO_TARGET_DIR=build/flowork-compositor-drm cargo build --release \
+  --manifest-path sources/flowork-compositor/Cargo.toml --no-default-features \
+  --features drm --bin flowork-compositor
+```
+
+Then, to package the kernel without replacing the existing Ubuntu-kernel ISO,
+the packager copies the live rootfs and boot skeleton into a new output
+directory, installs the matching modules/initramfs and source-built compositor,
+and builds a separate hybrid ISO:
 
 ```sh
 pkexec bash tools/package-flowork-rust-kernel-iso.sh \
@@ -205,8 +219,8 @@ sources/flowork-runtime/tools/validate-iso-root.sh /path/to/iso-root
 
 ## Current build boundaries
 
-The MrFlow engine, daemons, and compositor in the runtime payload are prebuilt
-x86_64 binaries. The Rust source for the canonical MrFlow engine is not present
-in the Flowork OS source tree. The live-installer ISO does not by itself
+The MrFlow engine and daemons in the runtime payload are prebuilt x86_64
+binaries. The Rust source for the canonical MrFlow engine is not present in the
+Flowork OS source tree. The live-installer ISO does not by itself
 establish that the Rust-for-Linux kernel boots the desktop or that installation
 and hardware controls have passed QEMU or hardware testing.

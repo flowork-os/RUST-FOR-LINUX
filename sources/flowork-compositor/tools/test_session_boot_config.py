@@ -48,6 +48,15 @@ class SessionBootConfigTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_persistent_compositor_keeps_the_login_tty_as_stdin(self):
+        supervisor = (COMPOSITOR_DIR / "flowork-session.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'XDG_VTNR="$session_vt" "$compositor" --backend drm --session < "$console_device" &',
+            supervisor,
+        )
+
     def test_tty1_activation_and_lightdm_guard_are_present(self):
         tty1_activation = (COMPOSITOR_DIR / "flowork-tty1-activate.service").read_text(
             encoding="utf-8"

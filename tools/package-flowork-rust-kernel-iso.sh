@@ -40,6 +40,7 @@ for required in \
     "${SOURCE_ISO_ROOT}/boot/grub/grub.cfg" \
     "${SOURCE_ISO_ROOT}/EFI/BOOT" \
     "${SOURCE_ISO_ROOT}/isolinux/isolinux.bin" \
+    "${WORKSPACE_ROOT}/build/flowork-compositor-drm/release/flowork-compositor" \
     "${KERNEL_BUILD_DIR}/.config" \
     "${KERNEL_BUILD_DIR}/arch/x86/boot/bzImage" \
     "${KERNEL_BUILD_DIR}/System.map" \
@@ -47,6 +48,8 @@ for required in \
 do
     [[ -e "$required" ]] || fail "Required build input is missing: ${required}"
 done
+[[ -x "${WORKSPACE_ROOT}/build/flowork-compositor-drm/release/flowork-compositor" ]] ||
+    fail "Build the compositor before packaging the ISO."
 grep -q '^CONFIG_RUST=y$' "${KERNEL_BUILD_DIR}/.config" ||
     fail "Kernel configuration does not enable CONFIG_RUST."
 
@@ -59,8 +62,10 @@ BUILD_USER="$(getent passwd "$PKEXEC_UID" | cut -d: -f1)"
 BUILD_HOME="$(getent passwd "$PKEXEC_UID" | cut -d: -f6)"
 [[ -n "$BUILD_USER" && -d "$BUILD_HOME" ]] || fail "Could not resolve the requesting user's home directory."
 [[ "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build" ||
-    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-verified" ]] ||
-    fail "Output must be flowork-rust-iso-build or flowork-rust-iso-build-verified under Downloads."
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-verified" ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-fixed" ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop" ]] ||
+    fail "Output must be a dedicated Flowork Rust ISO build directory under Downloads."
 [[ ! -e "$OUTPUT_DIR" ]] || fail "Refusing to overwrite existing output directory: ${OUTPUT_DIR}"
 
 KERNEL_VERSION="$(<"${KERNEL_BUILD_DIR}/include/config/kernel.release")"
@@ -89,6 +94,10 @@ install -D -m 0644 "${WORKSPACE_ROOT}/README.md" \
     "${ROOTFS}/opt/floworkos/workspace/README.md"
 install -D -m 0644 "${WORKSPACE_ROOT}/ARCHITECT.md" \
     "${ROOTFS}/opt/floworkos/workspace/ARCHITECT.md"
+install -D -m 0755 "${WORKSPACE_ROOT}/sources/flowork-compositor/flowork-session.sh" \
+    "${ROOTFS}/opt/floworkos/engine/flowork-compositor/flowork-session.sh"
+install -D -m 0755 "${WORKSPACE_ROOT}/build/flowork-compositor-drm/release/flowork-compositor" \
+    "${ROOTFS}/opt/floworkos/engine/flowork-compositor/flowork-compositor"
 grep -qx 'virtio_gpu' "${ROOTFS}/etc/initramfs-tools/modules" ||
     fail "The live initramfs must include virtio_gpu."
 

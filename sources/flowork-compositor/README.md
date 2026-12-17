@@ -18,6 +18,10 @@ The current compositor initializes one output, so layer surfaces are mapped
 to that output. Multi-output assignment and live validation with an actual
 layer-shell client are still pending.
 
+If EGL does not support `EGL_WL_bind_wayland_display`, the DRM compositor logs
+a warning and continues without legacy EGL-buffer import; DMA-BUF and shared
+memory imports remain available. Other EGL initialization errors remain fatal.
+
 The previous nested Winit prototype used full repaints instead of querying EGL
 buffer age. On NVIDIA nested Wayland, `eglQuerySurface(EGL_BUFFER_AGE_EXT)`
 intermittently returned `EGL_BAD_SURFACE`; using age `0` avoids that query and
