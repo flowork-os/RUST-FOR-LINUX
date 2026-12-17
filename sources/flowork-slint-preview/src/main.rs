@@ -1260,6 +1260,18 @@ fn validate_workflow_input(path: &Path, spec: WorkflowInputSpec) -> Result<(), S
     Ok(())
 }
 
+fn clear_workflow_selection(
+    pending: &mut Option<(i32, WorkflowInputSpec)>,
+    selection_extensions: &mut Option<&'static [&'static str]>,
+    selected_paths: &mut Vec<PathBuf>,
+    anchor_index: &mut Option<usize>,
+) {
+    pending.take();
+    *selection_extensions = None;
+    selected_paths.clear();
+    *anchor_index = None;
+}
+
 fn workflow_input_extension_allowed(path: &Path, spec: WorkflowInputSpec) -> bool {
     path_has_allowed_extension(path, spec.extensions)
 }
@@ -3269,11 +3281,40 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui_weak = ui.as_weak();
         let fm = Rc::clone(&fm_state);
+        let pending = Rc::clone(&pending_workflow_input);
         let ag = Rc::clone(&agent_state);
         header.on_open_themes_folder(move || {
             let Some(ui) = ui_weak.upgrade() else {
                 return;
             };
+
+            {
+                let mut pending = pending.borrow_mut();
+                let mut fm = fm.borrow_mut();
+                let FileManagerState {
+                    selection_extensions,
+                    selected_paths,
+                    anchor_index,
+                    folder_search,
+                    active_tag_filter,
+                    ..
+                } = &mut *fm;
+                clear_workflow_selection(
+                    &mut pending,
+                    selection_extensions,
+                    selected_paths,
+                    anchor_index,
+                );
+                folder_search.clear();
+                *active_tag_filter = None;
+            }
+            ui.set_workflow_picker_mode(false);
+            ui.set_workflow_picker_text(SharedString::default());
+            ui.set_workflow_picker_text_hint(SharedString::default());
+            ui.set_workflow_picker_text_required(false);
+            ui.set_folder_search_query(SharedString::default());
+            ui.set_file_error_message(SharedString::default());
+
             let themes_dir = home_directory().join("Themes");
             if let Err(error) = fs::create_dir_all(&themes_dir) {
                 let message = format!(
@@ -4938,11 +4979,11 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_spatial_workflow_command, capture_smithay_screenshot_to, create_directory_watcher,
-        extract_presentations, kernel_cmdline_has_live_boot, local_file_path_from_uri,
-        parse_mrflow_stream_event, path_has_allowed_extension, take_ready_speech_chunks,
-        validate_wayland_screenshot_session, validate_workflow_selection, workflow_input_spec,
-        MrFlowStreamEvent, WorkflowInputSpec,
+        build_spatial_workflow_command, capture_smithay_screenshot_to, clear_workflow_selection,
+        create_directory_watcher, extract_presentations, kernel_cmdline_has_live_boot,
+        local_file_path_from_uri, parse_mrflow_stream_event, path_has_allowed_extension,
+        take_ready_speech_chunks, validate_wayland_screenshot_session, validate_workflow_selection,
+        workflow_input_spec, MrFlowStreamEvent, WorkflowInputSpec,
     };
     use notify::{RecursiveMode, Watcher};
     use std::ffi::OsStr;
@@ -5311,6 +5352,27 @@ mod tests {
             }
         )
         .is_err());
+    }
+
+    #[test]
+    fn opening_themes_clears_pending_workflow_selection() {
+        let spec = workflow_input_spec(1).expect("Vocal Master needs an audio picker");
+        let mut pending = Some((1, spec));
+        let mut selection_extensions = Some(spec.extensions);
+        let mut selected_paths = vec![PathBuf::from("track.wav")];
+        let mut anchor_index = Some(0);
+
+        clear_workflow_selection(
+            &mut pending,
+            &mut selection_extensions,
+            &mut selected_paths,
+            &mut anchor_index,
+        );
+
+        assert!(pending.is_none());
+        assert!(selection_extensions.is_none());
+        assert!(selected_paths.is_empty());
+        assert!(anchor_index.is_none());
     }
 
     #[test]

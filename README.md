@@ -176,12 +176,14 @@ instead of the prebuilt compositor in the runtime payload:
 CARGO_TARGET_DIR=build/flowork-compositor-drm cargo build --release \
   --manifest-path sources/flowork-compositor/Cargo.toml --no-default-features \
   --features drm --bin flowork-compositor
+cargo build --release --manifest-path sources/flowork-slint-preview/Cargo.toml \
+  --bin flowork-slint-preview
 ```
 
 Then, to package the kernel without replacing the existing Ubuntu-kernel ISO,
 the packager copies the live rootfs and boot skeleton into a new output
-directory, installs the matching modules/initramfs and source-built compositor,
-and builds a separate hybrid ISO:
+directory, installs the matching modules/initramfs and source-built compositor
+and Slint desktop shell, and builds a separate hybrid ISO:
 
 ```sh
 pkexec bash tools/package-flowork-rust-kernel-iso.sh \

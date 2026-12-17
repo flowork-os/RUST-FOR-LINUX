@@ -451,6 +451,29 @@ export component FloworkFileBrowser inherits Rectangle {
             height: 100%;
 
             key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (root.context-submenu-open) {
+                        root.close-context-submenu();
+                    } else if (root.context-menu-open) {
+                        root.close-context-menu();
+                    } else if (root.delete-confirm-open) {
+                        root.cancel-delete();
+                    } else if (root.new-folder-dialog-open) {
+                        root.cancel-new-folder();
+                    } else if (root.rename-dialog-open) {
+                        root.cancel-rename();
+                    } else if (root.conflict-dialog-open) {
+                        root.resolve-paste-conflict("cancel");
+                    } else if (root.properties-dialog-open) {
+                        root.close-properties();
+                    } else if (root.selection-mode) {
+                        root.cancel-selection();
+                    } else {
+                        root.close-browser();
+                    }
+                    return accept;
+                }
+
                 // Shift+F10 or Menu key opens context menu via keyboard
                 if (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift)) {
                     root.open-context-menu-keyboard();

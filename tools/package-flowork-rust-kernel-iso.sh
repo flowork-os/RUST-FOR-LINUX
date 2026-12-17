@@ -41,6 +41,7 @@ for required in \
     "${SOURCE_ISO_ROOT}/EFI/BOOT" \
     "${SOURCE_ISO_ROOT}/isolinux/isolinux.bin" \
     "${WORKSPACE_ROOT}/build/flowork-compositor-drm/release/flowork-compositor" \
+    "${WORKSPACE_ROOT}/sources/flowork-slint-preview/target/release/flowork-slint-preview" \
     "${KERNEL_BUILD_DIR}/.config" \
     "${KERNEL_BUILD_DIR}/arch/x86/boot/bzImage" \
     "${KERNEL_BUILD_DIR}/System.map" \
@@ -50,6 +51,8 @@ do
 done
 [[ -x "${WORKSPACE_ROOT}/build/flowork-compositor-drm/release/flowork-compositor" ]] ||
     fail "Build the compositor before packaging the ISO."
+[[ -x "${WORKSPACE_ROOT}/sources/flowork-slint-preview/target/release/flowork-slint-preview" ]] ||
+    fail "Build the Slint desktop shell before packaging the ISO."
 grep -q '^CONFIG_RUST=y$' "${KERNEL_BUILD_DIR}/.config" ||
     fail "Kernel configuration does not enable CONFIG_RUST."
 
@@ -64,7 +67,8 @@ BUILD_HOME="$(getent passwd "$PKEXEC_UID" | cut -d: -f6)"
 [[ "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build" ||
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-verified" ||
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-fixed" ||
-    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop" ]] ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop" ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui" ]] ||
     fail "Output must be a dedicated Flowork Rust ISO build directory under Downloads."
 [[ ! -e "$OUTPUT_DIR" ]] || fail "Refusing to overwrite existing output directory: ${OUTPUT_DIR}"
 
@@ -98,6 +102,8 @@ install -D -m 0755 "${WORKSPACE_ROOT}/sources/flowork-compositor/flowork-session
     "${ROOTFS}/opt/floworkos/engine/flowork-compositor/flowork-session.sh"
 install -D -m 0755 "${WORKSPACE_ROOT}/build/flowork-compositor-drm/release/flowork-compositor" \
     "${ROOTFS}/opt/floworkos/engine/flowork-compositor/flowork-compositor"
+install -D -m 0755 "${WORKSPACE_ROOT}/sources/flowork-slint-preview/target/release/flowork-slint-preview" \
+    "${ROOTFS}/opt/floworkos/engine/flowork-slint-preview/target/release/flowork-slint-preview"
 grep -qx 'virtio_gpu' "${ROOTFS}/etc/initramfs-tools/modules" ||
     fail "The live initramfs must include virtio_gpu."
 
