@@ -662,7 +662,7 @@ sync_host_desktop_to_skel_and_live_user() {
     for _u in $(awk -F: '$3 >= 1000 && $3 != 65534 {print $1":"$6}' /etc/passwd); do
         local _uname="${_u%%:*}"
         local _uhome="${_u##*:}"
-        if [ "$_uname" != "flowork" ] && [ -d "$_uhome" ]; then
+        if [ "$_uname" != "mrflow" ] && [ -d "$_uhome" ]; then
             ACTIVE_USER="$_uname"
             ACTIVE_HOME="$_uhome"
             break
@@ -676,17 +676,17 @@ sync_host_desktop_to_skel_and_live_user() {
     echo "   • Detected Host Profile Source: ${ACTIVE_HOME} (${ACTIVE_USER})"
 
     sudo mkdir -p /etc/skel/.config /etc/skel/.local/share /etc/skel/Pictures /etc/skel/Desktop
-    sudo rm -rf /home/flowork
-    sudo mkdir -p /home/flowork
+    sudo rm -rf /home/mrflow
+    sudo mkdir -p /home/mrflow
 
     sudo python3 - "${ACTIVE_HOME}" "${APP_DESKTOP_ALLOWLIST[@]}" << 'PY_SYNC_DESKTOP'
 import sys, os, shutil, glob
 
 src_home = sys.argv[1]
 approved_desktops = set(sys.argv[2:])
-targets = ["/etc/skel", "/home/flowork"]
+targets = ["/etc/skel", "/home/mrflow"]
 
-print("   → Ensuring clean Documents, Downloads, Pictures, Videos in /etc/skel and /home/flowork...")
+print("   → Ensuring clean Documents, Downloads, Pictures, Videos in /etc/skel and /home/mrflow...")
 for t in targets:
     for d in ["Documents", "Downloads", "Pictures", "Videos"]:
         dpath = f"{t}/{d}"
@@ -703,7 +703,7 @@ for t in targets:
                         pass
         open(os.path.join(dpath, ".gitkeep"), "a").close()
 
-print("   → Deploying Sovereign .gitignore Protection to /etc/skel and /home/flowork...")
+print("   → Deploying Sovereign .gitignore Protection to /etc/skel and /home/mrflow...")
 for t in targets:
     if os.path.exists("/opt/floworkos/iso-builder/.gitignore"):
         shutil.copy2("/opt/floworkos/iso-builder/.gitignore", f"{t}/.gitignore")
@@ -772,8 +772,8 @@ for w in glob.glob(f"{src_home}/.config/systemd/user/*/*.service"):
 # Dock eradicated — launcher unified with Mr. Flow Omni-Conduit
 
 print("   → Sanitizing personal paths and ephemeral logs in profiles...")
-# For /home/flowork: ensure all path references point to /home/flowork
-for root, dirs, files in os.walk("/home/flowork"):
+# For /home/mrflow: ensure all path references point to /home/mrflow
+for root, dirs, files in os.walk("/home/mrflow"):
     for fname in files:
         fpath = os.path.join(root, fname)
         if os.path.islink(fpath):
@@ -790,7 +790,7 @@ for root, dirs, files in os.walk("/home/flowork"):
                     content = rf.read()
                 if src_home in content:
                     with open(fpath, "w", encoding="utf-8") as wf:
-                        wf.write(content.replace(src_home, "/home/flowork"))
+                        wf.write(content.replace(src_home, "/home/mrflow"))
             except Exception:
                 pass
 
@@ -810,8 +810,8 @@ print("   ✓ Approved application settings and systemd user units synchronized.
 PY_SYNC_DESKTOP
 
     sudo chown -R root:root /etc/skel
-    sudo chown -R 1000:1000 /home/flowork
-    echo "   ✓ /etc/skel set to root:root and /home/flowork set to 1000:1000."
+    sudo chown -R 1000:1000 /home/mrflow
+    echo "   ✓ /etc/skel set to root:root and /home/mrflow set to 1000:1000."
 }
 
 build_iso() {
@@ -839,7 +839,7 @@ build_iso() {
     fi
     mkdir -p "${OUTPUT_DIR}" "${WORK_DIR}" "${ISO_ROOT}/live" "${ISO_ROOT}/boot/grub"
 
-    # Synchronize host desktop state directly to /etc/skel and /home/flowork
+    # Synchronize host desktop state directly to /etc/skel and /home/mrflow
     sync_host_desktop_to_skel_and_live_user
 
     echo "→ Preserving host connector vault & personal state (isolated from ISO image)..."
@@ -908,9 +908,9 @@ etc/skel/.local/share/icons/*
 etc/skel/.local/share/flowork*
 etc/skel/.themes/*
 etc/skel/.themes
-home/flowork/.config/google-chrome*
-home/flowork/.config/chromium*
-home/flowork/.config/Code*
+home/mrflow/.config/google-chrome*
+home/mrflow/.config/chromium*
+home/mrflow/.config/Code*
 home/*/.themes/*
 home/*/.themes
 home/*/.icons/*
@@ -921,19 +921,19 @@ root/.icons/*
 root/.icons
 etc/skel/.icons/*
 etc/skel/.icons
-home/flowork/.config/xfce4/*
-home/flowork/.config/xfce4
-home/flowork/.config/plank/*
-home/flowork/.config/plank
-home/flowork/.config/nemo/*
-home/flowork/.config/nemo
-home/flowork/.config/gtk-3.0/*
-home/flowork/.config/gtk-3.0
-home/flowork/.config/gtk-4.0/*
-home/flowork/.config/gtk-4.0
-home/flowork/.config/dconf/*
-home/flowork/.config/dconf
-home/flowork/.local/share/icons/*
+home/mrflow/.config/xfce4/*
+home/mrflow/.config/xfce4
+home/mrflow/.config/plank/*
+home/mrflow/.config/plank
+home/mrflow/.config/nemo/*
+home/mrflow/.config/nemo
+home/mrflow/.config/gtk-3.0/*
+home/mrflow/.config/gtk-3.0
+home/mrflow/.config/gtk-4.0/*
+home/mrflow/.config/gtk-4.0
+home/mrflow/.config/dconf/*
+home/mrflow/.config/dconf
+home/mrflow/.local/share/icons/*
 usr/share/themes/Flowork-Quantum-Glass/*
 usr/share/themes/Flowork-Quantum-Glass
 usr/share/themes/Flowork-Spatial/*
@@ -978,8 +978,8 @@ usr/share/applications/*.desktop
 usr/local/share/applications/*.desktop
 etc/skel/.local/share/applications/*.desktop
 etc/skel/Desktop/*.desktop
-home/flowork/.local/share/applications/*.desktop
-home/flowork/Desktop/*.desktop
+home/mrflow/.local/share/applications/*.desktop
+home/mrflow/Desktop/*.desktop
 opt/floworkos/apps/*.desktop
 root/.local/share/applications/*.desktop
 home/*/*token*
@@ -1468,20 +1468,20 @@ EOF_SUDO
 [Seat:*]
 autologin-user=flowork
 autologin-user-timeout=0
-user-session=flowork
+user-session=mrflow
 greeter-session=slick-greeter
 EOF_LIGHTDM
 
     cat << 'EOF_LIGHTDM_D' > "$SAN_LIGHTDM_D"
 [Seat:*]
-user-session=flowork
+user-session=mrflow
 greeter-session=slick-greeter
 EOF_LIGHTDM_D
 
     cat << 'EOF_GETTY' > "$SAN_GETTY_OVERRIDE"
 [Service]
 ExecStart=
-ExecStart=-/sbin/agetty --autologin flowork --noclear %I $TERM
+ExecStart=-/sbin/agetty --autologin mrflow --noclear %I $TERM
 EOF_GETTY
 
     # 3c. Sanitize /etc/skel/.bashrc & /etc/profile.d/flowork.sh for Live ISO Rust & Flowork PATH
@@ -1536,7 +1536,7 @@ import subprocess, sys
 
 san_passwd, san_shadow, san_group = sys.argv[1:4]
 
-# 1. Identify all human accounts on the host (UID >= 1000 except nobody and flowork)
+# 1. Identify all human accounts on the host (UID >= 1000 except nobody and mrflow)
 all_human = set()
 with open("/etc/passwd", "r", encoding="utf-8", errors="replace") as f:
     for ln in f:
@@ -1547,12 +1547,12 @@ with open("/etc/passwd", "r", encoding="utf-8", errors="replace") as f:
                 uid = int(parts[2])
             except ValueError:
                 continue
-            if uid >= 1000 and uid != 65534 and u != "flowork":
+            if uid >= 1000 and uid != 65534 and u != "mrflow":
                 all_human.add(u)
 
-# 2. Build sanitized passwd ensuring flowork (UID 1000) exists
+# 2. Build sanitized passwd ensuring mrflow (UID 1000) exists
 passwd_entries = []
-has_flowork_passwd = False
+has_mrflow_passwd = False
 with open("/etc/passwd", "r", encoding="utf-8", errors="replace") as f:
     for ln in f:
         parts = ln.strip().split(":")
@@ -1562,41 +1562,41 @@ with open("/etc/passwd", "r", encoding="utf-8", errors="replace") as f:
                 uid = int(parts[2])
             except ValueError:
                 continue
-            if u == "flowork":
-                has_flowork_passwd = True
+            if u == "mrflow":
+                has_mrflow_passwd = True
                 passwd_entries.append(ln.rstrip("\n"))
             elif uid < 1000 or uid == 65534:
                 passwd_entries.append(ln.rstrip("\n"))
 
-if not has_flowork_passwd:
-    passwd_entries.append("flowork:x:1000:1000:Flowork Sovereign User:/home/flowork:/bin/bash")
+if not has_mrflow_passwd:
+    passwd_entries.append("mrflow:x:1000:1000:MrFlow Sovereign User:/home/mrflow:/bin/bash")
 
 with open(san_passwd, "w", encoding="utf-8") as f:
     f.write("\n".join(passwd_entries) + "\n")
 
-# 3. Build sanitized shadow ensuring flowork exists with password 'flowork'
+# 3. Build sanitized shadow ensuring mrflow exists with password 'mrflow'
 shadow_raw = subprocess.check_output(["sudo", "cat", "/etc/shadow"], text=True, errors="replace")
 shadow_entries = []
-has_flowork_shadow = False
+has_mrflow_shadow = False
 for ln in shadow_raw.splitlines():
     u = ln.split(":", 1)[0]
-    if u == "flowork":
-        has_flowork_shadow = True
+    if u == "mrflow":
+        has_mrflow_shadow = True
         shadow_entries.append(ln)
     elif u not in all_human:
         shadow_entries.append(ln)
 
-if not has_flowork_shadow:
-    # Default live ISO password 'flowork' (SHA-512 crypt)
-    shadow_entries.append("flowork:$6$F/ZutSC9QsLh3eGU$Bmc3DtbHqo/5OB.bGNlFfroeMDkAEnOOnmQIHk313h57JBmXWN6679adrvITKgNGVNmL7ARBqCK8ymapzRIzH1:19000:0:99999:7:::")
+if not has_mrflow_shadow:
+    # Default live ISO password 'mrflow' (SHA-512 crypt)
+    shadow_entries.append("mrflow:$6$o8DFmWJA7zVlzsZW$7LRipQYiR1UPx/CP4PNYytFLO/p1o43S2vJZ5DoIJi0gVhkhHvuCSgBaAtZU7gslSFNKRh1KUxp53YE/opjiJ1:19000:0:99999:7:::")
 
 with open(san_shadow, "w", encoding="utf-8") as f:
     f.write("\n".join(shadow_entries) + "\n")
 
-# 4. Build sanitized group ensuring flowork group exists and flowork is added to critical desktop & sudo groups
+# 4. Build sanitized group ensuring mrflow group exists and mrflow is added to critical desktop & sudo groups
 target_groups = {"adm", "sudo", "audio", "video", "plugdev", "netdev", "input", "render", "kvm", "users", "systemd-journal"}
 group_entries = []
-has_flowork_group = False
+has_mrflow_group = False
 with open("/etc/group", "r", encoding="utf-8", errors="replace") as f:
     for ln in f:
         ln_s = ln.rstrip("\n")
@@ -1607,18 +1607,18 @@ with open("/etc/group", "r", encoding="utf-8", errors="replace") as f:
                 gid = int(parts[2])
             except ValueError:
                 gid = 0
-            if gname == "flowork":
-                has_flowork_group = True
-            elif gname in all_human or (gid >= 1000 and gid != 65534 and gname != "flowork"):
+            if gname == "mrflow":
+                has_mrflow_group = True
+            elif gname in all_human or (gid >= 1000 and gid != 65534 and gname != "mrflow"):
                 continue
             members = [m for m in parts[3].split(",") if m and m not in all_human]
-            if gname in target_groups and "flowork" not in members:
-                members.append("flowork")
+            if gname in target_groups and "mrflow" not in members:
+                members.append("mrflow")
             parts[3] = ",".join(members)
             group_entries.append(":".join(parts))
 
-if not has_flowork_group:
-    group_entries.append("flowork:x:1000:")
+if not has_mrflow_group:
+    group_entries.append("mrflow:x:1000:")
 
 with open(san_group, "w", encoding="utf-8") as out:
     out.write("\n".join(group_entries) + "\n")
@@ -1718,14 +1718,14 @@ EOF_PSEUDO
         echo "usr/local/bin/gputaskman-cli s 777 0 0 /opt/floworkos/apps/gputaskman/bin/gputaskman-cli" >> "$PSEUDO_FILE"
     fi
     for app_desktop in "${APP_DESKTOP_ALLOWLIST[@]}"; do
-        app_source="/home/flowork/.local/share/applications/${app_desktop}"
+        app_source="/home/mrflow/.local/share/applications/${app_desktop}"
         if [ ! -s "$app_source" ]; then
             echo "[FATAL] Curated application desktop entry is missing: $app_source" >&2
             return 1
         fi
         echo "usr/share/applications/${app_desktop} f 644 0 0 cat ${app_source}" >> "$PSEUDO_FILE"
         echo "etc/skel/.local/share/applications/${app_desktop} f 644 1000 1000 cat ${app_source}" >> "$PSEUDO_FILE"
-        echo "home/flowork/.local/share/applications/${app_desktop} f 644 1000 1000 cat ${app_source}" >> "$PSEUDO_FILE"
+        echo "home/mrflow/.local/share/applications/${app_desktop} f 644 1000 1000 cat ${app_source}" >> "$PSEUDO_FILE"
     done
     for app_desktop in "${APP_DESKTOP_ALLOWLIST[@]}"; do
         app_source="${FLOWORK_ROOT}/apps/${app_desktop}"
@@ -1825,8 +1825,8 @@ EOF_PSEUDO
 
     echo "→ Verifying the curated core application entries inside SquashFS..."
     for app_desktop in "${APP_DESKTOP_ALLOWLIST[@]}"; do
-        app_source="/home/flowork/.local/share/applications/${app_desktop}"
-        for app_dir in usr/share/applications etc/skel/.local/share/applications home/flowork/.local/share/applications; do
+        app_source="/home/mrflow/.local/share/applications/${app_desktop}"
+        for app_dir in usr/share/applications etc/skel/.local/share/applications home/mrflow/.local/share/applications; do
             if ! sudo unsquashfs -cat "$SQUASHFS_FILE" "${app_dir}/${app_desktop}" \
                 | cmp -s - "$app_source"; then
                 echo "[FATAL] Curated application entry is missing or differs: ${app_dir}/${app_desktop}" >&2
@@ -1835,7 +1835,7 @@ EOF_PSEUDO
         done
     done
     for app_dir in /usr/share/applications /usr/local/share/applications \
-        /etc/skel/.local/share/applications /home/flowork/.local/share/applications \
+        /etc/skel/.local/share/applications /home/mrflow/.local/share/applications \
         /opt/floworkos/apps; do
         [ -d "$app_dir" ] || continue
         for desktop_source in "$app_dir"/*.desktop; do
