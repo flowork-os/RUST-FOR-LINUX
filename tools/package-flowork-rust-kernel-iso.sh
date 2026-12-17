@@ -68,7 +68,9 @@ BUILD_HOME="$(getent passwd "$PKEXEC_UID" | cut -d: -f6)"
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-verified" ||
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-fixed" ||
     "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop" ||
-    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui" ]] ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui" ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui-fixed" ||
+    "$OUTPUT_DIR" == "${BUILD_HOME}/Downloads/flowork-rust-iso-build-desktop-ui-fixed2" ]] ||
     fail "Output must be a dedicated Flowork Rust ISO build directory under Downloads."
 [[ ! -e "$OUTPUT_DIR" ]] || fail "Refusing to overwrite existing output directory: ${OUTPUT_DIR}"
 
@@ -140,6 +142,16 @@ mount --rbind /sys "${ROOTFS}/sys"
 mount --make-rslave "${ROOTFS}/sys"
 chroot "$ROOTFS" /sbin/depmod -a "$KERNEL_VERSION"
 chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y --no-install-recommends plymouth plymouth-themes
+install -d "${ROOTFS}/usr/share/plymouth/themes/flowork-cyber"
+cp -a "${WORKSPACE_ROOT}/sources/flowork-theme/theme/plymouth/flowork-cyber/." \
+    "${ROOTFS}/usr/share/plymouth/themes/flowork-cyber/"
+chroot "$ROOTFS" /usr/bin/update-alternatives --install \
+    /usr/share/plymouth/themes/default.plymouth default.plymouth \
+    /usr/share/plymouth/themes/flowork-cyber/flowork-cyber.plymouth 500
+chroot "$ROOTFS" /usr/bin/update-alternatives --set default.plymouth \
+    /usr/share/plymouth/themes/flowork-cyber/flowork-cyber.plymouth
+chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
     update-initramfs -c -k "$KERNEL_VERSION"
 for module in overlay loop isofs virtio_gpu; do
     chroot "$ROOTFS" /sbin/modinfo -k "$KERNEL_VERSION" "$module" >/dev/null ||
@@ -157,10 +169,81 @@ done
 mkdir -p "${ISO_ROOT}/live"
 install -m 0644 "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}" "${ISO_ROOT}/live/vmlinuz"
 install -m 0644 "${ROOTFS}/boot/initrd.img-${KERNEL_VERSION}" "${ISO_ROOT}/live/initrd.img"
-sed -i "s/Ubuntu 24.04 kernel/Linux Rust ${KERNEL_VERSION}/" "${ISO_ROOT}/boot/grub/grub.cfg"
-sed -i "s/Ubuntu 24.04 base/Linux Rust ${KERNEL_VERSION}/" "${ISO_ROOT}/isolinux/isolinux.cfg"
-sed -i 's/Spatial Desktop (TTY3)/Rust Desktop (TTY3)/' "${ISO_ROOT}/isolinux/isolinux.cfg"
+cat > "${ISO_ROOT}/boot/grub/grub.cfg" <<EOF
+set default=flowork-smithay-tty3
+set timeout=8
+insmod part_gpt
+insmod part_msdos
+insmod iso9660
+insmod fat
+insmod ext2
+insmod search
+insmod search_fs_file
+insmod search_label
+insmod font
+insmod png
+insmod all_video
+insmod gfxterm
+
+if [ -z "\$root" ] || ! [ -f (\$root)/live/vmlinuz ]; then
+    search --no-floppy --set=root --file /live/vmlinuz
+fi
+if [ -z "\$root" ] || ! [ -f (\$root)/live/vmlinuz ]; then
+    search --no-floppy --set=root --label "FLOWORK_OS"
+fi
+
+if [ -f (\$root)/boot/grub/fonts/unicode.pf2 ]; then
+    loadfont (\$root)/boot/grub/fonts/unicode.pf2
+    set gfxmode=auto
+    terminal_output gfxterm
+elif [ -f (\$root)/EFI/BOOT/fonts/unicode.pf2 ]; then
+    loadfont (\$root)/EFI/BOOT/fonts/unicode.pf2
+    set gfxmode=auto
+    terminal_output gfxterm
+fi
+
+menuentry "FloworkOS Live (Linux Rust ${KERNEL_VERSION}, TTY3)" --id flowork-smithay-tty3 {
+    search --no-floppy --set=root --file /live/vmlinuz
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
+    initrd /live/initrd.img
+}
+
+menuentry "FloworkOS Live (TTY3 text recovery)" {
+    search --no-floppy --set=root --file /live/vmlinuz
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target ---
+    initrd /live/initrd.img
+}
+
+menuentry "FloworkOS Installer (live session)" {
+    search --no-floppy --set=root --file /live/vmlinuz
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
+    initrd /live/initrd.img
+}
+EOF
 cp "${ISO_ROOT}/boot/grub/grub.cfg" "${ISO_ROOT}/EFI/BOOT/grub.cfg"
+
+cat > "${ISO_ROOT}/isolinux/isolinux.cfg" <<EOF
+UI vesamenu.c32
+PROMPT 0
+TIMEOUT 100
+MENU TITLE FloworkOS Live — Linux Rust ${KERNEL_VERSION}
+
+LABEL smithay-tty3
+    MENU LABEL ^FloworkOS Rust Desktop (TTY3)
+    MENU DEFAULT
+    KERNEL /live/vmlinuz
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
+
+LABEL safe
+    MENU LABEL FloworkOS Live (TTY3 text recovery)
+    KERNEL /live/vmlinuz
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target
+
+LABEL install
+    MENU LABEL ^FloworkOS Installer (live session)
+    KERNEL /live/vmlinuz
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
+EOF
 printf '%s\n' "$KERNEL_VERSION" > "${ISO_ROOT}/live/kernel-release"
 
 printf 'Creating compressed live root filesystem...\n'

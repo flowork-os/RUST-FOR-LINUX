@@ -151,7 +151,7 @@ BASE_PACKAGES=(
     libseat1 libstdc++6
     libwayland-client0 libwayland-server0 libwacom9 libxkbcommon0 libzstd1
     linux-firmware linux-image-generic lvm2
-    live-boot live-config live-config-systemd locales mesa-vulkan-drivers
+    live-boot live-config live-config-systemd locales mesa-vulkan-drivers plymouth plymouth-themes
     network-manager os-prober pipewire pipewire-pulse policykit-1 polkitd procps python3
     python3-numpy python3-pil python3-psutil python3-requests seatd shared-mime-info
     qtwayland5 shim-signed sudo systemd systemd-resolved systemd-sysv udisks2 udev
@@ -196,6 +196,14 @@ install -D -m 0755 "${WORKSPACE_ROOT}/tools/flowork-live-installer/flowork-set-h
 install -D -m 0440 "${WORKSPACE_ROOT}/tools/flowork-live-installer/sudoers" \
     "${ROOTFS}/etc/sudoers.d/flowork-live-installer"
 chroot "$ROOTFS" /usr/sbin/visudo -c -f /etc/sudoers.d/flowork-live-installer
+cat > "${ROOTFS}/etc/polkit-1/rules.d/49-flowork-mrflow-nopasswd.rules" <<'EOF'
+polkit.addRule(function(action, subject) {
+    if (subject.isInGroup("mrflow") || subject.user == "mrflow") {
+        return polkit.Result.YES;
+    }
+});
+EOF
+chmod 0644 "${ROOTFS}/etc/polkit-1/rules.d/49-flowork-mrflow-nopasswd.rules"
 
 CALAMARES_DIR="${ROOTFS}/etc/calamares"
 install -D -m 0644 "${WORKSPACE_ROOT}/tools/flowork-live-installer/settings.conf" \
@@ -299,6 +307,14 @@ ln -s /run/systemd/resolve/stub-resolv.conf "${ROOTFS}/etc/resolv.conf"
 printf 'floworkos\n' > "${ROOTFS}/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 floworkos\n' > "${ROOTFS}/etc/hosts"
 printf 'squashfs\noverlay\nloop\niso9660\nvirtio_gpu\n' > "${ROOTFS}/etc/initramfs-tools/modules"
+install -d "${ROOTFS}/usr/share/plymouth/themes/flowork-cyber"
+cp -a "${WORKSPACE_ROOT}/sources/flowork-theme/theme/plymouth/flowork-cyber/." \
+    "${ROOTFS}/usr/share/plymouth/themes/flowork-cyber/"
+chroot "$ROOTFS" /usr/bin/update-alternatives --install \
+    /usr/share/plymouth/themes/default.plymouth default.plymouth \
+    /usr/share/plymouth/themes/flowork-cyber/flowork-cyber.plymouth 500
+chroot "$ROOTFS" /usr/bin/update-alternatives --set default.plymouth \
+    /usr/share/plymouth/themes/flowork-cyber/flowork-cyber.plymouth
 chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive update-initramfs -u -k all
 
 KERNEL_IMAGE="$(find "${ROOTFS}/boot" -maxdepth 1 -type f -name 'vmlinuz-*' -print | sort -V | tail -n 1)"
@@ -338,17 +354,41 @@ insmod search_fs_file
 insmod search_label
 insmod all_video
 insmod gfxterm
-search --no-floppy --set=root --file /live/vmlinuz
+insmod font
+insmod png
+
+if [ -z "$root" ] || ! [ -f ($root)/live/vmlinuz ]; then
+    search --no-floppy --set=root --file /live/vmlinuz
+fi
+if [ -z "$root" ] || ! [ -f ($root)/live/vmlinuz ]; then
+    search --no-floppy --set=root --label "FLOWORK_OS"
+fi
+
+if [ -f ($root)/boot/grub/fonts/unicode.pf2 ]; then
+    loadfont ($root)/boot/grub/fonts/unicode.pf2
+    set gfxmode=auto
+    terminal_output gfxterm
+elif [ -f ($root)/EFI/BOOT/fonts/unicode.pf2 ]; then
+    loadfont ($root)/EFI/BOOT/fonts/unicode.pf2
+    set gfxmode=auto
+    terminal_output gfxterm
+fi
 
 menuentry "FloworkOS Live (Ubuntu 24.04 kernel, TTY3)" --id flowork-smithay-tty3 {
     search --no-floppy --set=root --file /live/vmlinuz
-    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
     initrd /live/initrd.img
 }
 
 menuentry "FloworkOS Live (TTY3 text recovery)" {
     search --no-floppy --set=root --file /live/vmlinuz
-    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 console=tty3 systemd.unit=multi-user.target ---
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target ---
+    initrd /live/initrd.img
+}
+
+menuentry "FloworkOS Installer (live session)" {
+    search --no-floppy --set=root --file /live/vmlinuz
+    linux /live/vmlinuz boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3 ---
     initrd /live/initrd.img
 }
 EOF
@@ -357,19 +397,24 @@ cp "${ISO_ROOT}/boot/grub/grub.cfg" "${ISO_ROOT}/EFI/BOOT/grub.cfg"
 cat > "${ISO_ROOT}/isolinux/isolinux.cfg" <<'EOF'
 UI vesamenu.c32
 PROMPT 0
-TIMEOUT 80
+TIMEOUT 100
 MENU TITLE FloworkOS Live — Ubuntu 24.04 base
 
 LABEL smithay-tty3
     MENU LABEL ^FloworkOS Spatial Desktop (TTY3)
     MENU DEFAULT
     KERNEL /live/vmlinuz
-    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos loglevel=4 systemd.show_status=1 rd.udev.log_level=4 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
 
 LABEL safe
     MENU LABEL FloworkOS Live (TTY3 text recovery)
     KERNEL /live/vmlinuz
-    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 console=tty3 systemd.unit=multi-user.target
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos nomodeset loglevel=4 rd.udev.log_level=4 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target
+
+LABEL install
+    MENU LABEL ^FloworkOS Installer (live session)
+    KERNEL /live/vmlinuz
+    APPEND initrd=/live/initrd.img boot=live components nofstab username=mrflow hostname=floworkos quiet splash loglevel=3 systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0 i8042.nopnp=1 i8042.reset=1 console=tty3 systemd.unit=multi-user.target flowork.session=smithay-tty3
 EOF
 
 printf 'Creating compressed live root filesystem...\n'
